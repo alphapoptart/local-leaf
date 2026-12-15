@@ -1,0 +1,552 @@
+:root {
+  --ink: #143931;
+  --green: #14634d;
+  --muted: #526963;
+  --line: #dce5df;
+  --green-soft: #e3f3e8;
+  background: #f6f8f4;
+  color: var(--ink);
+}
+.sidebar {
+  background: #103d35;
+  color: #f3fff5;
+  border: 0;
+}
+.sidebar
+  :is(
+    .brand,
+    .nav-item,
+    .sidebar-bottom,
+    .sidebar-location,
+    .sidebar-stores button,
+    .text-button
+  ) {
+  color: #ecf6ef;
+}
+.sidebar
+  :is(
+    .sidebar-label,
+    .sidebar-footnote,
+    .sidebar-location small,
+    .brand-period
+  ) {
+  color: #b7d3c5;
+}
+.sidebar .brand-mark {
+  background: none;
+  overflow: visible;
+}
+.sidebar .nav-item {
+  font-size: 14px;
+  border-radius: 12px;
+  min-height: 46px;
+}
+.sidebar .nav-item:hover,
+.sidebar .sidebar-stores button:hover {
+  background: #225347;
+}
+.sidebar .nav-item.is-active {
+  background: #d3fa88;
+  color: #103d35;
+}
+.sidebar .sidebar-bottom {
+  border-color: #3e645b;
+}
+.app-header,
+.bottom-nav {
+  background: #fff;
+  border-color: var(--line);
+}
+.page-heading h1 {
+  font-weight: 700;
+  letter-spacing: -0.048em;
+  font-size: clamp(28px, 3.4vw, 44px);
+}
+.page-heading p,
+.results-toolbar p,
+.demo-notice {
+  font-size: 13px;
+  line-height: 1.5;
+}
+h2,
+h3,
+.brand,
+.mobile-brand strong {
+  letter-spacing: -0.035em;
+}
+.leafModes,
+.leafTools,
+.leafRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.leafModes {
+  margin: 0 0 20px;
+  border-bottom: 1px solid var(--line);
+  gap: 24px;
+}
+.leafModes button {
+  padding: 0 0 12px;
+  border-bottom: 3px solid transparent;
+  font-weight: 600;
+  font-size: 15px;
+  color: var(--muted);
+}
+.leafModes button[aria-pressed="true"],
+.leafModes button:hover {
+  color: var(--green);
+  border-color: var(--green);
+}
+.leafTools {
+  margin-bottom: 16px;
+}
+.leafTools input,
+.picker input,
+.leafRadius,
+.search-box,
+.filter-button {
+  background: #fff;
+  color: var(--ink);
+  border: 1px solid #cbdad1;
+  border-radius: 14px;
+  min-height: 50px;
+  padding: 0 16px;
+}
+.leafTools input,
+.picker input {
+  min-width: 0;
+  width: 100%;
+  font-size: 16px;
+}
+.leafRadius {
+  font-size: 14px;
+  font-weight: 600;
+}
+.leafRow {
+  justify-content: space-between;
+}
+.leafGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+  gap: 14px;
+  margin: 16px 0 28px;
+}
+.placeCard,
+.bundleCard,
+.plans article,
+.deal-card,
+.category-card,
+.store-card,
+.cart-summary,
+.cart-lines,
+.saved-search-list article {
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: white;
+  box-shadow: 0 3px 9px #12382905;
+}
+.placeCard,
+.bundleCard,
+.plans article {
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-wrap: anywhere;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 193px;
+}
+.placeCard:hover,
+.bundleCard:hover,
+.deal-card:hover,
+.category-card:hover {
+  border-color: #82ae99;
+  box-shadow: 0 6px 18px #1238290c;
+}
+.placeCard h3,
+.bundleCard h3 {
+  font-size: 19px;
+  line-height: 1.22;
+  margin: 0;
+}
+:is(.directory, .bundles, .plans, .picker) p,
+.placeCard span {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.55;
+  margin: 0;
+}
+.directory > p,
+.bundles > p,
+.picker p,
+.plans > p {
+  margin: 14px 0;
+}
+.placeCard .leafRow:last-child,
+.bundleCard > :last-child {
+  margin-top: auto;
+}
+.placeCard .leafRow:last-child {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.leafRow button,
+.leafRow a,
+.bundleCard a,
+.directory button,
+.picker button {
+  color: var(--green);
+  font-size: 14px;
+  font-weight: 700;
+  padding: 0;
+  min-height: 34px;
+  text-underline-offset: 4px;
+}
+.placeCard b,
+.bundleCard b {
+  font-size: 13px;
+  color: #14543e;
+  background: #e9f6eb;
+  border-radius: 20px;
+  padding: 6px 10px;
+}
+.bundleCard strong {
+  font-size: 25px;
+  letter-spacing: -0.045em;
+}
+.leafCTA,
+.picker .leafCTA,
+.primary-button {
+  background: #103d35;
+  color: white;
+  border-radius: 12px;
+  padding: 12px 16px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.leafCTA:hover,
+.primary-button:hover {
+  background: #226551;
+}
+.picker {
+  margin: auto;
+  border: 0;
+  border-radius: 22px;
+  padding: 22px;
+  color: var(--ink);
+  width: min(94vw, 500px);
+  max-height: 90dvh;
+}
+.picker::backdrop {
+  background: #06292199;
+}
+.picker .leafCTA {
+  width: 100%;
+}
+.pickList {
+  overflow: auto;
+  max-height: 38dvh;
+  margin: 12px 0;
+}
+.pickList .leafRow {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+.pickList span {
+  flex: 1;
+}
+.pickList button {
+  width: 38px;
+  min-height: 38px;
+  border-radius: 50%;
+  background: var(--green-soft);
+  font-size: 20px;
+}
+.picker button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.plans article {
+  margin-bottom: 16px;
+  font-size: 14px;
+}
+.category-card.is-selected,
+.category-card.all-category.is-selected {
+  background: #e5f4d8;
+  border-color: #649769;
+  color: #123d33;
+}
+.deal-card .product-visual {
+  background: #f2f5f0;
+}
+.deal-card {
+  overflow: hidden;
+}
+.demo-label,
+.radius-select,
+.sort-select,
+.layout-switch,
+.modal,
+.modal-panel,
+.secondary-button,
+.search-suggestions {
+  border-radius: 14px;
+}
+.demo-notice {
+  background: #eaf2e9;
+  border: 0;
+  border-radius: 12px;
+  color: #345447;
+}
+.bottom-nav button.is-active {
+  color: #105440;
+}
+@media (max-width: 650px) {
+  .leafModes {
+    justify-content: space-between;
+    gap: 4px;
+  }
+  .leafModes button {
+    font-size: 13px;
+  }
+  .leafTools {
+    gap: 7px;
+  }
+  .leafTools input,
+  .leafRadius {
+    padding: 0 9px;
+  }
+  .page-heading p {
+    max-width: none;
+  }
+  .leafGrid {
+    gap: 10px;
+  }
+  .app-header .demo-label {
+    font-size: 10px;
+  }
+  .mobile-brand {
+    gap: 5px;
+  }
+  .search-box input {
+    font-size: 16px;
+  }
+}
+@media (max-width: 420px) {
+  .app-header .demo-label {
+    display: none;
+  }
+  .leafModes button {
+    font-size: 12px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+.trip {
+  max-width: 840px;
+  margin: 0 auto 28px;
+  font-size: 15px;
+}
+.tripHead,
+.tripStop {
+  padding: clamp(16px, 3vw, 28px);
+  border-radius: 20px;
+}
+.tripHead {
+  background: #103d35;
+  color: white;
+}
+.tripHead h2 {
+  font-size: 36px;
+  margin: 3px 0 10px;
+}
+.tripHead small {
+  color: #d3e4da;
+  line-height: 1.55;
+  display: block;
+}
+.tripHead button {
+  color: #d3fa88;
+}
+.tripLinks {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 14px 0;
+}
+.tripLinks .leafCTA {
+  color: #103d35;
+  background: #d3fa88;
+  text-decoration: none;
+}
+.trip p {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--muted);
+  margin: 12px 0;
+}
+.tripStop {
+  background: white;
+  border: 1px solid var(--line);
+  margin-top: 16px;
+}
+.tripStop h3 {
+  font-size: 18px;
+  flex: 1;
+}
+.tripStop strong,
+.trip button,
+.trip a {
+  flex-shrink: 0;
+}
+.tripStop > .leafRow strong {
+  font-size: 20px;
+}
+.tripStop a {
+  font-size: 14px;
+}
+.tripStop button {
+  font-size: 14px;
+  color: var(--green);
+  font-weight: 600;
+  min-height: 36px;
+  padding: 0;
+  text-align: left;
+  flex-shrink: 1;
+}
+.tripLine {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  margin-top: 12px;
+}
+.tripLine .leafRow .leafRow button {
+  background: var(--green-soft);
+  width: 36px;
+  text-align: center;
+  border-radius: 50%;
+  font-size: 19px;
+}
+.tripLine span,
+.tripStop small {
+  font-size: 13px;
+  color: var(--muted);
+}
+.tripLine p {
+  margin: 6px 0;
+}
+.stopNumber {
+  border-radius: 50%;
+  background: var(--green-soft);
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+}
+@media (max-width: 400px) {
+  .tripStop > .leafRow strong {
+    font-size: 16px;
+  }
+  .tripStop h3 {
+    font-size: 16px;
+  }
+  .trip {
+    font-size: 14px;
+  }
+}
+.mapChoice {
+  display: flex;
+  padding: 4px;
+  margin: 14px 0 0;
+  background: #082f28;
+  border-radius: 13px;
+}
+.mapChoice button {
+  flex: 1;
+  font-size: 14px;
+  font-weight: 600;
+  padding: 10px 4px;
+  color: #f2f9f6;
+  border-radius: 10px;
+}
+.mapChoice button[aria-pressed="true"] {
+  background: #fff;
+  color: #103d35;
+}
+.tripLinks a {
+  flex: 1;
+  text-align: center;
+  white-space: nowrap;
+}
+.pickList {
+  max-height: 43dvh;
+  overscroll-behavior: contain;
+}
+.pickInfo {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.pickInfo > small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.pickSpecs,
+.stepControls {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.pickSpecs {
+  flex-wrap: wrap;
+  margin: 6px 0;
+}
+.pickSpecs small {
+  color: #174f3d;
+  font-size: 12px;
+  font-weight: 600;
+  background: #e9f5ec;
+  border-radius: 6px;
+  padding: 3px 6px;
+}
+.stepControls {
+  gap: 9px;
+}
+.picker .stepControls button {
+  flex-shrink: 0;
+  font-size: 20px;
+}
+.pickList .leafRow {
+  padding: 14px 2px;
+}
+@media (max-width: 475px) {
+  .picker {
+    padding: 16px;
+  }
+  .pickList .leafRow {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 5px;
+  }
+  .pickInfo {
+    display: contents;
+  }
+  .pickInfo strong,
+  .pickSpecs {
+    grid-column: 1/-1;
+  }
+  .pickInfo > small {
+    grid-column: 1;
+  }
+  .stepControls {
+    grid-column: 2;
+    justify-self: end;
+  }
+}
