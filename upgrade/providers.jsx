@@ -82,6 +82,11 @@ const menuSources = {
     "https://muvfl.com/locations/bradenton/menu/medical/menu",
   ],
   327827: ["muv", 285, "https://muvfl.com/locations/brandon/menu/medical/menu"],
+  327828: [
+    "muv",
+    286,
+    "https://muvfl.com/locations/cape-coral/menu/medical/menu",
+  ],
   327829: [
     "muv",
     288,
@@ -122,6 +127,16 @@ const menuSources = {
     "muv",
     308,
     "https://muvfl.com/locations/marco-island/menu/medical/menu",
+  ],
+  327940: [
+    "muv",
+    309,
+    "https://muvfl.com/locations/merritt-island/menu/medical/menu",
+  ],
+  327941: [
+    "muv",
+    312,
+    "https://muvfl.com/locations/new-tampa/menu/medical/menu",
   ],
   327942: [
     "muv",
@@ -269,7 +284,6 @@ const menuSources = {
     301,
     "https://muvfl.com/locations/miami-kendall/menu/medical/menu",
   ],
-  "fl-312": ["muv", 311, "https://muvfl.com/locations/navarre/menu/medical/menu"],
   355140: [
     "muv",
     314,
@@ -419,6 +433,11 @@ const menuSources = {
     "cookies",
     "port-charlotte",
     "https://cookiesflorida.co/locations/port-charlotte/",
+  ],
+  "fl-312": [
+    "muv",
+    311,
+    "https://muvfl.com/locations/navarre/menu/medical/menu",
   ],
   "fl-357": [
     "muv",

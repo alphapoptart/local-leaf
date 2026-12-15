@@ -79,6 +79,7 @@ patch("Rl = r?.dispensaries.length ?? 0", "Rl = stores.length");
 patch(
   "  function Ot(d) {",
   `
+ useSearchIndex(localRows,!s.feed.pending);
  B.useEffect(()=>{directoryRequest.then(setDirectory)},[])
  function Ot(d) {setMode('products');setStoreSearch('');`,
 );
@@ -133,9 +134,9 @@ patch(
  <button aria-pressed={mode==="bundles"} onClick={()=>setMode("bundles")}>Bundles</button>
  <button aria-pressed={mode==="flyers"} onClick={()=>setMode("flyers")}>Flyers</button>
  <button onClick={()=>Ot("stores")}>Stores {stores.length||""}</button></div>,
- T==="stores"&&<Directory stores={stores} query={storeSearch} setQuery={setStoreSearch} radius={s.radius} onChange={uu} open={pl} saved={Ne} toggle={Oa} ready={!!directory||!!r}/>,
- T==="browse"&&mode==="flyers"&&<Flyers data={s.flyers}/>,
- T==="browse"&&mode==="bundles"&&<Bundles key={s.locationName+s.radius+N.dispensaryId} records={localRows} radius={s.radius} onChange={uu} storeId={N.dispensaryId} loading={m} save={plan=>{setPlans(prev=>[...prev,plan]);ee("Bundle added to cart")}}/>,
+ T==="stores"&&<Directory stores={stores} query={storeSearch} setQuery={setStoreSearch} radius={s.radius} onChange={uu} check={s.requestStore} selected={s.selected} done={s.feed.done} open={pl} saved={Ne} toggle={Oa} ready={!!directory||!!r}/>,
+ T==="browse"&&mode==="flyers"&&<Flyers data={s.flyers} catalog={s}/>,
+ T==="browse"&&mode==="bundles"&&<Bundles catalog={s} key={s.locationName+s.radius+N.dispensaryId} records={localRows} radius={s.radius} onChange={uu} storeId={N.dispensaryId} loading={m} save={plan=>{setPlans(prev=>[...prev,plan]);ee("Bundle added to cart")}}/>,
  T==="cart"&&(q.length>0||plans.length>0)&&<Trip catalog={s} records={productMap} items={q} plans={plans} update={setPlans} quantity={Aa} clear={vl} removeMissing={Nt} change={()=>Te(true)} view={mi}/>,
  allProducts&&i.jsxs(i.Fragment, {`,
 );
@@ -229,7 +230,7 @@ patch(
   `
  s=useMenus(baseCatalog,q,plans),
  {snapshot:r,loading:m,now:o}=s,
- [freshOnly,setFreshOnly]=B.useState(false),
+ freshOnly=N.liveOnly,setFreshOnly=flag=>p(prev=>({...prev,liveOnly:flag})),
  [mode,setMode]=B.useState('products'),`,
 );
 patch("directory||r?.dispensaries||[]", "r?.dispensaries||directory||[]");
@@ -264,7 +265,7 @@ patch(
 patch('O ? "Running now" : "Not current"', '"Archived offer"');
 app = app.replace(
   "children: E0(A.inventory_status)",
-  'children: s.dispensary.currentMenu?E0(A.inventory_status):"Archived"',
+  'children: s.dispensary.partial?"Via PotBot":s.dispensary.currentMenu?E0(A.inventory_status):"Archived"',
 );
 patch(
   "children: C0(O.expires_at, y)",
@@ -306,7 +307,7 @@ app = app
   .replace("Public menus within ", "Menus within ")
   .replace(
     "children: E0(A.inventory_status)",
-    'children:N.currentMenu?E0(A.inventory_status):"Archived"',
+    'children:N.partial?"PotBot listing · Confirm stock":N.currentMenu?E0(A.inventory_status):"Archived"',
   );
 
 app = app
@@ -314,7 +315,7 @@ app = app
   .replace('children: "Live provider"', 'children:"Menu sources"')
   .replace(
     '"Weedmaps public menus"',
-    '"Cookies, FLUENT, Goldflower, Jungle Boys, MÜV and the Weedmaps archive"',
+    '"Store menus, PotBot partial listings and the Weedmaps archive"',
   )
   .replace('"Live public menu information · "', ' "Florida menus · "')
   .replace('"Archived menu information · "', ' "Florida menus · "');
@@ -358,9 +359,171 @@ patch(
   'd.length,\n                                              " listings"',
   'Bt.find(group=>group[0]?.dispensary.id===U.id)?.length??d.length, " listings"',
 );
+
+patch("    inStockOnly: !0,", "    inStockOnly: false,");
+patch(
+  'pp = new Set(["Flower", "Vapes", "Concentrates", "Edibles", "Pre-Rolls"])',
+  'pp = new Set(["Flower","Vapes","Concentrates","Edibles","Pre-Rolls","Oral","Tinctures","Topicals"])',
+);
+patch(
+  "productId: r.productId,",
+  "productId:r.productId,name:I(r.name),store:I(r.store),storeId:I(r.storeId),",
+);
+patch(
+  "[{ productId: d.product.id, quantity: 1 }, ...U]",
+  "[{productId:d.product.id,name:d.product.name,store:d.dispensary.name,storeId:d.dispensary.id,quantity:1},...U]",
+);
+patch("Removed items that aren't in this area", "Removed unavailable items");
+
+section(
+  "    $l = B.useMemo(() => {",
+  "    wt = B.useMemo(",
+  "    $l=B.useMemo(()=>N.latestOnly?localRows.filter(d=>d.dispensary.currentMenu&&d.deal.on_sale).sort((a,b)=>b.deal.refreshed_at.localeCompare(a.deal.refreshed_at)):[],[localRows,N.latestOnly]),",
+);
+section(
+  "    ml = it?.warming_up",
+  "    cn = B.useMemo(",
+  '    ml=pt.length+" sale prices from checked menus",',
+);
+patch("children: pt.map((d) =>", "children: pt.slice(0,nl).map((d) =>");
+patch("!N.latestOnly &&\n                      un > nl &&", "un > nl &&");
+app = app.replaceAll('"Latest deals"', '"Menu sales"');
+patch("      O.name,\n    ]", "      O.name,O.city,O.alias,\n    ]");
+patch(
+  "  return T.terms.every((Q) => ap(w, Q));",
+  "  return T.terms.every(Q=>ap(w,Q)||(fold(Q).length>=2&&fold(w).includes(fold(Q))));",
+);
+patch(
+  "  let r = D0(s);",
+  '  let r=D0(s).replace(/gold\\s+flower/g,"goldflower").replace(/cura\\s+leaf/g,"curaleaf").replace(/tru\\s+lieve/g,"trulieve");',
+);
+patch(
+  "    (m.terms = r",
+  String.raw`    (r=r.replace(/(?:\bthc\s*(\d+(?:\.\d+)?)\s*%?|(\d+(?:\.\d+)?)\s*%\s*thc\b)/g,(_,a,b)=>{m.thcMin=Number(a||b);return " "})),
+    (r=r.replace(/(?:^|\s)\$(\d+(?:\.\d+)?)(?=\s|$)/g,(_,n)=>{m.priceMax=Number(n);return " "})),
+    (m.terms = r`,
+);
+
+patch(
+  '    N.inStockOnly ||\n      Ie.push({\n        label: "Any stock status",\n        remove: () => p((d) => ({ ...d, inStockOnly: !0 })),',
+  '    N.inStockOnly &&\n      Ie.push({\n        label: "In stock only",\n        remove: () => p((d) => ({ ...d, inStockOnly: false })),',
+);
+section(
+  '            children: fe\n              ? i.jsx("img", {',
+  '          }),\n        ],\n      }),\n      i.jsxs("div", {\n        className: "deal-content",',
+  '            children:<MenuPhoto key={A.image_url} item={A} kind="card"/>,',
+);
+section(
+  '              i.jsx(qf, { category: A.category }),\n              i.jsx("span", { children: "Category illustration" }),',
+  '            ],\n          }),\n          i.jsxs("div", {\n            className: "detail-heading",',
+  '              <MenuPhoto item={A} key={A.image_url} kind="detail"/>,',
+);
+patch(
+  "    [N, p] = B.useState(!1),\n    w = z0(O) && O.current_price > 0,\n    Q = kv(A.image_url);\n  B.useEffect(() => p(!1), [Q]);\n  const fe = !!Q && !N,",
+  "    w = z0(O) && O.current_price > 0,",
+);
+
+patch(
+  '"Check the menu date. Confirm prices and availability with the store."',
+  'N.partial?<span>Partial listing from <a href={R.source_url} target="_blank" rel="noreferrer">PotBot ↗</a>. The source does not confirm the price update time. Check size, price and stock with the store.</span>:N.currentMenu?"Store menu checked on this device. Confirm price and stock before travelling.":"Archived September 19, 2026. The price and availability may have changed."',
+);
+patch(
+  '              " Updated ",',
+  '              N.currentMenu?" Checked ":" Archived ",',
+);
+patch(
+  "              hl(R.refreshed_at, r),",
+  "              N.currentMenu?formatClock(R.refreshed_at):archiveDate,",
+);
+patch(
+  "children: C0(R.expires_at, r)",
+  'children: N.currentMenu?C0(R.expires_at):"Archive only"',
+);
+patch('className: "updated-note",', 'className: "updated-note leafStamp",');
+
+patch(
+  'children: "Everyday price"',
+  'children: s.dispensary.partial?"Listed price":s.dispensary.currentMenu?"Menu price":"Archived price"',
+);
+patch(
+  ': "Everyday price"',
+  ': N.partial?"Listed price":N.currentMenu?"Menu price":"Archived price"',
+);
+section(
+  "  const w = D0(\n    [\n      y.name,",
+  "function ap(s, r) {",
+  "  return matchesQuery(indexRecord(s),T);\n}",
+);
+patch(
+  'return w==="nearest"?groups.sort((a,b)=>Number(!!b[0].dispensary.currentMenu)-Number(!!a[0].dispensary.currentMenu)):groups},[pt,w])',
+  'if(w!=="nearest")return groups;const terms=fold(A);const score=g=>Number(!!g[0].dispensary.currentMenu)*2+Number(terms.length>1&&fold(g[0].dispensary.name).startsWith(terms));return groups.sort((a,b)=>score(b)-score(a))},[pt,w,A])',
+);
+
+patch(
+  "    menu_provider: I(s.menu_provider,",
+  "    archived:!!s.archived,alias:I(s.alias),approximate:!!s.approximate,menu_provider: I(s.menu_provider,",
+);
+
+patch("    liveOnly: !0,", "    liveOnly: false,");
+patch(
+  "    (m.liveOnly && !lu(z, o)) ||",
+  "    (!lu(z,o)||(m.liveOnly&&!O.currentMenu)) ||",
+);
+patch(
+  '    N.liveOnly ||\n      Ie.push({\n        label: "Including archived",\n        remove: () => p((d) => ({ ...d, liveOnly: !0 })),',
+  '    N.liveOnly &&\n      Ie.push({\n        label: "Checked menus only",\n        remove: () => p((d) => ({ ...d, liveOnly: false })),',
+);
+patch(
+  "onClick: () => O({ ...xt }),",
+  "onClick: () => O({ ...xt,radiusMiles:y.radiusMiles }),",
+);
+app = app
+  .replaceAll("Snapshot listings", "Checked menus")
+  .replaceAll("Menu listings only", "Checked menus only")
+  .replaceAll("Open at capture", "Open when archived")
+  .replaceAll("Menu sales", "Sales");
+patch('N.liveOnly ? "menu" : "total"', 'N.liveOnly ? "checked" : "menu"');
+patch(
+  "    (r = r.replace(\n      /(?:under|below|max|less",
+  String.raw`    (r=r.replace(/(?:under|below|less\s+than|<)\s*\$?\s*(\d+(?:\.\d+)?)/g,(_,amount)=>{m.priceMax=Number(amount)-0.001;return " "})),
+    (r = r.replace(
+      /(?:under|below|max|less`,
+);
+
+patch(
+  '"No matching listings",',
+  's.feed.pending?"Checking more menus…":"No matching listings",',
+);
+patch(
+  '"No listings match the current search and filters."',
+  's.feed.pending?"Results will appear as menus arrive.":s.remaining?"Check more menus above or narrow your search.":"Try a shorter name, clear filters or increase your radius."',
+);
+app = app.replaceAll(
+  "hl(O.refreshed_at, y)",
+  's.dispensary.partial?"Partial menu":hl(O.refreshed_at,y)',
+);
+
+patch(
+  "...new Map(r.map((M) => [M.dispensary.id, M.dispensary])).values(),\n      ],\n      [r],",
+  "...new Map(r.filter(m=>m.dispensary.distance<=y.radiusMiles).map(m=>[m.dispensary.id,m.dispensary])).values(),\n      ].sort((a,b)=>a.distance-b.distance),\n      [r,y.radiusMiles],",
+);
+patch(
+  '                  mp,\n                  ".",',
+  '                  archiveDate,\n                  ".",',
+);
+patch(
+  "s.setRadius(d), p((U) => ({ ...U, radiusMiles: d }))",
+  "s.setRadius(d), p(U=>({...U,radiusMiles:d,dispensaryId:U.dispensaryId&&r?.dispensaries.some(x=>x.id===U.dispensaryId&&x.distance<=d)?U.dispensaryId:null}))",
+);
+patch(
+  "p(next);s.setRadius(next.radiusMiles)",
+  "p({...next,dispensaryId:next.dispensaryId&&r?.dispensaries.some(x=>x.id===next.dispensaryId&&x.distance<=next.radiusMiles)?next.dispensaryId:null});s.setRadius(next.radiusMiles)",
+);
 const code =
   [
     "upgrade/providers.jsx",
+    "upgrade/locations.jsx",
+    "upgrade/listings.jsx",
     "upgrade/menus.jsx",
     "upgrade/shop.jsx",
     "upgrade/leaf.jsx",
@@ -374,6 +537,7 @@ fs.writeFileSync(
   transformSync(code, {
     loader: "jsx",
     jsxFactory: "B.createElement",
+    jsxFragment: "B.Fragment",
     minifyWhitespace: true,
     legalComments: "eof",
     charset: "utf8",

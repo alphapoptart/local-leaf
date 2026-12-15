@@ -6,34 +6,48 @@ AI-generated still-life artwork. Individual item images come from the menus.
 
 ## Price coverage
 
-On launch, return to the foreground, network reconnect or manual refresh, the
-app checks connected stores inside the selected radius and those in the cart.
-The directory connects 170 locations through public store menus.
+Local Leaf checks prices on launch, foreground return, reconnect, manual refresh
+and every 15 minutes while visible. All stores inside the selected radius remain
+in the directory. For large radii the app checks the nearest 100 connected stores
+plus any in the cart first. Use **Check 50 more** or **Check prices** in Stores to
+request additional menus. A recent result can be reused for three minutes when
+the radius changes. Manual and automatic refreshes start a new check.
+
+The directory maps 768 of 814 locations to sources. Those counts describe
+connections. Empty menus, missing stores and temporary failures reduce the
+number that actually return prices. The 173 direct connections are listed below.
 
 | Source | Locations | Catalog |
 | --- | ---: | --- |
-| [MÜV](https://muvfl.com/locations) | 86 | Sweed |
+| [MÜV](https://muvfl.com/locations) | 89 | Sweed |
 | [FLUENT](https://getfluent.com/dispensaries/florida/) | 33 | Sweed |
 | [Goldflower](https://www.goldflowerfl.com/) | 17 | Sweed |
 | [Cookies](https://cookiesflorida.co/) | 19 | Dovetail |
 | [Jungle Boys](https://jungleboysflorida.com/) | 15 | Dovetail |
 
-Store identifiers and official links are in **upgrade/providers.jsx** and
-**upgrade/menus.jsx**. Requests omit credentials and GPS coordinates.
-The app checks up to four stores at once, with at most two per provider.
-A rate limit pauses that provider until the next refresh. A complete menu
-replaces its store's archived rows. Availability varies by store and network.
-The app uses the offer IDs on each variant to show
-the store's own selections for fixed-price bundles. Only listed single-item
-prices and explicit bundle totals count toward estimates. Offers that disappear
-or lose selected products require another check. Incomplete requests do not
-produce a fresh price. The browser also requests [FL Cannabis Deals](https://flcannabisdeals.org/todays-florida-dispensary-deals/)
-for statewide flyers. Flyer content is separate from cart prices.
+The other 595 connections read public store pages from [PotBot](https://potbot.co/).
+They cover 172 Trulieve, 82 Curaleaf, 65 AYR, 28 RISE and 248 other locations.
+[Trulieve's store directory](https://www.trulieve.com/dispensaries/florida)
+and the [RISE directory](https://risecannabis.com/dispensaries/florida/) helped
+resolve conflicting location information. Confirm addresses before traveling.
 
-Other menus are **archived as of September 19, 2026**. The private importer is
-not hosted on Pages. Fresh only filters the product and bundle lists. The store
-directory always includes every in-range listing, including stores without menu
-prices. Confirm stock, terms, and prices with each store.
+- PotBot shows partial menus. A check time records when Local Leaf requested
+  the page. The age of an individual price and current stock are unconfirmed.
+  Each refresh checks the public page URL and the expected address. Page layout
+  changes can interrupt imports. Products with ambiguous prices are skipped.
+- Store mappings are in **upgrade/providers.jsx**, **upgrade/locations.jsx** and
+  **upgrade/menus.jsx**. Requests omit account credentials and GPS coordinates.
+  The app checks up to four stores at once with at most two per provider.
+  An HTTP 429 pauses the provider for that refresh.
+- The browser replaces archived rows for a store with its returned listings.
+  Failed requests discard the previous check. Historical listings remain labeled
+  **September 19, 2026**. Use **Hide archive** to exclude them.
+- Only explicit variant tags enable verified bundle selection. The cart flags
+  unavailable selections, updates changed prices and separates historical and
+  third-party amounts. Confirm availability, fees and terms with the store.
+- Flyers includes searchable chain announcements with a reported end window
+  and separate [FL Cannabis Deals](https://flcannabisdeals.org/todays-florida-dispensary-deals/)
+  images. Neither is applied automatically to individual items or cart totals.
 
 ## What changed
 
@@ -70,7 +84,7 @@ prices. Confirm stock, terms, and prices with each store.
 This GitHub Pages repository contains the published build. The importer and the
 original matching React source are absent. The integration in **upgrade/build.mjs**
 uses the pinned export as its base and checks the integration points at build
-time. The new UI source is in **upgrade/leaf.jsx**, **upgrade/shop.jsx**, **upgrade/menus.jsx** and **assets/leaf.css**.
+time. The new UI source is in **upgrade/leaf.jsx**, **upgrade/shop.jsx**, **upgrade/menus.jsx**, **upgrade/listings.jsx** and **assets/leaf.css**.
 Review the integration and refresh **data/locations.json** before replacing
 the original export. Regenerate the compressed copy whenever menu data changes.
 
@@ -82,6 +96,7 @@ node upgrade/build.mjs
 npx playwright-core install chromium
 node upgrade/check-menus.cjs
 node upgrade/check.cjs
+node upgrade/check-quality.cjs
 ~~~
 
 The browser check also accepts BROWSER_CHANNEL=msedge with Edge installed.

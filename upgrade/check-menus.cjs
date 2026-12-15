@@ -5,14 +5,16 @@ const compile = new Function(
   "fetch",
   "Tp",
   "Mp",
-  read("providers.jsx") +
+  read("listings.jsx") +
+    read("locations.jsx") +
+    read("providers.jsx") +
     read("menus.jsx").split("function useMenus")[0] +
-    ";return {loadMenu,menuSource}",
+    ";return {loadMenu,menuSource,insideHours,listedGrams}",
 );
 const storeList = require("../data/locations.json");
 const identity = (x) => x;
 let response, request;
-const { loadMenu, menuSource } = compile(
+const { loadMenu, menuSource, insideHours, listedGrams } = compile(
   async (url, opts) => {
     request = { url: new URL(url), opts };
     return Response.json(response);
@@ -20,12 +22,46 @@ const { loadMenu, menuSource } = compile(
   identity,
   identity,
 );
+for (const [label, grams] of [
+  ["Sample [.75g]", 0.75],
+  ["Sample 0.5g", 0.5],
+  ["Sample 3.5 grams", 3.5],
+  ["5 x .75g", null],
+  ["1/8g", null],
+  ["25mg", null],
+  ["5g + 3.5g", null],
+])
+  assert.equal(listedGrams(label), grams);
 const stores = storeList.filter((s) => menuSource(s.id));
-assert.equal(stores.length, 170);
+assert.equal(
+  stores.filter((s) => menuSource(s.id)[0] !== "potbot").length,
+  173,
+);
+assert.equal(stores.length, 768);
 assert(!stores.some((s) => s.archived));
 assert.equal(
   new Set(stores.map((s) => menuSource(s.id).slice(0, 2).join())).size,
-  170,
+  stores.length,
+);
+const morning = "9AM - 12PM: example";
+assert(
+  !insideHours(morning, { longitude: -81 }, new Date("2026-12-15T03:00:00Z")),
+);
+assert(
+  insideHours(morning, { longitude: -81 }, new Date("2026-12-15T14:01:00Z")),
+);
+assert(
+  !insideHours(morning, { longitude: -86 }, new Date("2026-12-15T14:01:00Z")),
+);
+assert(
+  !insideHours(morning, { longitude: -81 }, new Date("2026-12-15T17:00:00Z")),
+);
+assert(
+  insideHours(
+    "9 pm to 2 am",
+    { longitude: -81 },
+    new Date("2026-12-15T06:01:00Z"),
+  ),
 );
 async function check(provider) {
   const store = stores.find((d) => menuSource(d.id)[0] === provider);

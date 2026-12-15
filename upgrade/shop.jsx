@@ -93,15 +93,54 @@ function FeaturePhoto({ open }) {
     </section>
   );
 }
-function MenuPhoto({ item }) {
-  if (!item?.image_url) return null;
+function MenuPhoto({ item, kind = "small" }) {
+  const url = kv(item?.image_url);
+  const [state, set] = B.useState({ url: null, loaded: false });
+  const known = state.url === url,
+    ready = known && state.loaded;
+  const allowed = typeof url === "string" && /^https:\/\//i.test(url);
+  const compact = kind === "small";
   return (
-    <img
-      alt=""
-      className="menuPhoto"
-      loading="lazy"
-      src={item.image_url}
-      onError={(e) => (e.currentTarget.hidden = true)}
-    />
+    <div
+      className={
+        "leafPhoto " +
+        (compact ? "menuPhoto" : "fullPhoto") +
+        (ready ? " ready" : "")
+      }
+    >
+      {!ready && (
+        <>
+          <span aria-hidden="true" className="artBackdrop">
+            {[
+              "Flower",
+              "Pre-Rolls",
+              "Vapes",
+              "Edibles",
+              "Concentrates",
+            ].includes(item.category)
+              ? B.createElement(qf, { category: item.category })
+              : B.createElement(Of, { size: 36 })}
+          </span>
+          {!compact && (
+            <small className="artLabel">
+              {allowed && !known ? "Loading photo…" : "Category illustration"}
+            </small>
+          )}
+        </>
+      )}
+      {allowed && (!known || ready) && (
+        <img
+          key={url}
+          className="product-photo"
+          src={url}
+          alt=""
+          loading={kind === "detail" ? "eager" : "lazy"}
+          decoding="async"
+          referrerPolicy="no-referrer"
+          onLoad={(e) => set({ url, loaded: e.currentTarget.naturalWidth > 1 })}
+          onError={() => set({ url, loaded: false })}
+        />
+      )}
+    </div>
   );
 }

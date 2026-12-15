@@ -13,15 +13,39 @@ const matches = (s, q) =>
     .trim()
     .split(/\s+/)
     .every((t) => fold(s).includes(fold(t)));
-const directoryRequest = fetch("/local-leaf/data/locations.json")
-  .then((r) => r.json())
-  .catch(() => null);
+function readDirectory() {
+  return fetch("/local-leaf/data/locations.json", {
+    signal: AbortSignal.timeout(15000),
+  })
+    .then(async (r) => {
+      if (!r.ok) throw Error("Directory unavailable");
+      const rows = await r.json();
+      if (
+        !Array.isArray(rows) ||
+        !rows.length ||
+        rows.some(
+          (d) =>
+            !d.id ||
+            !d.name ||
+            !d.address ||
+            !Number.isFinite(d.latitude) ||
+            !Number.isFinite(d.longitude),
+        )
+      )
+        throw Error("Invalid directory");
+      return rows;
+    })
+    .catch(() => null);
+}
+let directoryRequest = readDirectory();
 let catalogRequest;
 
 async function menuData(slug) {
   if (slug === "florida" && typeof DecompressionStream === "function") {
     try {
-      const file = await fetch("/local-leaf/data/menus.bin");
+      const file = await fetch("/local-leaf/data/menus.bin", {
+        signal: AbortSignal.timeout(15000),
+      });
       if (file.ok)
         return await new Response(
           file.body.pipeThrough(new DecompressionStream("gzip")),
@@ -30,14 +54,31 @@ async function menuData(slug) {
       /* Legacy JSON is still available when a compressed file is missing or corrupt. */
     }
   }
-  const file = await fetch("/local-leaf/data/" + slug + ".json");
+  const file = await fetch("/local-leaf/data/" + slug + ".json", {
+    signal: AbortSignal.timeout(15000),
+  });
   if (!file.ok) throw Error("Catalog unavailable");
   return file.json();
 }
 async function readCatalog(slug) {
   if (!catalogRequest)
-    catalogRequest = Promise.all([menuData(slug), directoryRequest])
+    catalogRequest = Promise.all([
+      menuData(slug).catch(() => null),
+      directoryRequest,
+    ])
       .then(([data, stores]) => {
+        if (
+          !data ||
+          ![data.dispensaries, data.products, data.deals].every(Array.isArray)
+        ) {
+          if (!stores) throw Error("No menu files");
+          return {
+            ...Lp({
+              dispensaries: stores.map((d) => ({ ...d, deal_count: 0 })),
+            }),
+            archiveUnavailable: true,
+          };
+        }
         if (stores) {
           const indexed = new Map(data.dispensaries.map((x) => [x.id, x]));
           data.dispensaries = stores.map((d) => ({
@@ -45,10 +86,11 @@ async function readCatalog(slug) {
             ...d,
           }));
         }
-        return Lp(data);
+        return { ...Lp(data), directoryUnavailable: !stores };
       })
       .catch((e) => {
         catalogRequest = null;
+        directoryRequest = readDirectory();
         throw e;
       });
   return catalogRequest;
@@ -84,6 +126,9 @@ function Directory({
   radius,
   onChange,
   open,
+  check,
+  selected,
+  done,
   saved,
   toggle,
   ready,
@@ -143,8 +188,12 @@ function Directory({
               {d.currentMenu
                 ? whenChecked(d)
                 : d.deal_count
-                  ? "Archived prices · Sep 19, 2026"
-                  : "No current menu"}
+                  ? selected.has(d.id) && !done?.has(d.id)
+                    ? "Checking menu…"
+                    : "Archived prices · Sep 19, 2026"
+                  : selected.has(d.id) && !done?.has(d.id)
+                    ? "Checking menu…"
+                    : "No current menu"}
             </small>
             {d.alias && <small>{d.alias}</small>}
             <p>
@@ -153,7 +202,9 @@ function Directory({
               {d.approximate ? " · Approximate pin" : ""}
             </p>
             <div className="leafRow">
-              {d.deal_count ? (
+              {menuSource(d.id) && !d.currentMenu && !selected.has(d.id) ? (
+                <button onClick={() => check(d.id)}>Check prices</button>
+              ) : d.deal_count ? (
                 <button onClick={() => open(d.id)}>Browse listings →</button>
               ) : (
                 <span>No prices listed</span>
@@ -298,7 +349,7 @@ function specs(p) {
     p.package_size ||
     (p.package_size_grams > 0 ? p.package_size_grams + " g" : "");
   const pack =
-    p.pack_units > 1
+    p.pack_units > 1 && !/\b(pack|pk)\b/i.test(size)
       ? p.pack_units +
         " pack" +
         (p.pack_grams_each ? " × " + p.pack_grams_each + " g" : "")
@@ -315,14 +366,18 @@ function specs(p) {
 function pickerText(p) {
   return [p.name, p.brand, p.category, ...specs(p)].join(" ");
 }
-function Picker({ offer, close, save }) {
+function Picker({ offer, close, save, checking }) {
   const { products, n, total, detail, d } = offer;
-  const [items, set] = B.useState([]),
+  const [chosen, set] = B.useState([]),
     [query, search] = B.useState(""),
     ref = B.useRef(null);
   B.useEffect(() => {
     ref.current.showModal();
   }, []);
+  const items = chosen
+    .map((x) => products.find((p) => p.id === x.id))
+    .filter(Boolean)
+    .slice(0, n);
   const visible = products.filter((p) => matches(pickerText(p), query));
   return (
     <dialog
@@ -339,11 +394,16 @@ function Picker({ offer, close, save }) {
       </div>
       <h2>{detail}</h2>
       <small>{d.name}</small>
+      {checking ? (
+        <small role="status">Checking this offer…</small>
+      ) : chosen.length !== items.length ? (
+        <small role="alert">The menu changed. Review your selections.</small>
+      ) : null}
       <p>
         {offer.verified
           ? "Products tagged by the store for this offer. Confirm repeat items with the store."
           : "Archived offer · Possible matches only. Confirm eligibility with the store."}
-        {offer.terms && " " + offer.terms}
+        {offer.terms && typeof offer.terms === "string" && " " + offer.terms}
       </p>
       <input
         type="search"
@@ -376,7 +436,13 @@ function Picker({ offer, close, save }) {
                   disabled={!count}
                   aria-label={"Remove " + p.name}
                   onClick={() =>
-                    set(items.filter((x, i) => i !== items.indexOf(p)))
+                    set(
+                      items.filter(
+                        (x, i) =>
+                          i !==
+                          items.findIndex((current) => current.id === p.id),
+                      ),
+                    )
                   }
                 >
                   −
@@ -397,7 +463,7 @@ function Picker({ offer, close, save }) {
       </div>
       <button
         className="leafCTA"
-        disabled={items.length !== n}
+        disabled={checking || items.length !== n}
         onClick={() =>
           save({
             storeId: d.id,
@@ -417,11 +483,33 @@ function Picker({ offer, close, save }) {
     </dialog>
   );
 }
-function Bundles({ records, radius, onChange, save, loading, storeId }) {
+function Bundles({
+  records,
+  radius,
+  onChange,
+  save,
+  loading,
+  storeId,
+  catalog,
+}) {
   const [query, search] = B.useState(""),
     [picked, pick] = B.useState(null),
     [only, limit] = B.useState(false);
   const offers = B.useMemo(() => offersFor(records), [records]);
+  const checking =
+    picked &&
+    catalog.feed.pending &&
+    catalog.selected.has(picked.d.id) &&
+    !catalog.feed.done?.has(picked.d.id);
+  const active =
+    picked &&
+    (checking
+      ? picked
+      : offers.find((o) => o.id === picked.id && o.d.id === picked.d.id));
+  const expired = !!(picked && !active && !checking);
+  B.useEffect(() => {
+    if (active && active !== picked && !checking) pick(active);
+  }, [active, checking, picked]);
   const shown = offers.filter(
     (o) =>
       (!storeId || o.d.id === storeId) &&
@@ -460,12 +548,14 @@ function Bundles({ records, radius, onChange, save, loading, storeId }) {
       <p role="status">
         {loading
           ? "Loading offers…"
-          : shown.length +
-            " bundles · " +
-            new Set(shown.map((o) => o.d.id)).size +
-            " dispensaries"}
+          : !shown.length && catalog.feed.pending
+            ? "Checking for offers…"
+            : shown.length +
+              " bundles · " +
+              new Set(shown.map((o) => o.d.id)).size +
+              " dispensaries"}
       </p>
-      {!loading && !shown.length && (
+      {!loading && !catalog.feed.pending && !shown.length && (
         <p>Try another search or increase the distance.</p>
       )}
       <div className="leafGrid">
@@ -510,9 +600,17 @@ function Bundles({ records, radius, onChange, save, loading, storeId }) {
           </article>
         ))}
       </div>
-      {picked && offers.includes(picked) && (
+      {expired && (
+        <p role="alert">
+          This offer is no longer available.{" "}
+          <button onClick={() => pick(null)}>Dismiss</button>
+        </p>
+      )}
+      {active && (
         <Picker
-          offer={picked}
+          key={active.id}
+          offer={active}
+          checking={checking}
           close={() => pick(null)}
           save={(plan) => {
             save(plan);
@@ -562,7 +660,7 @@ function makeTrip(origin, stores, records, items, plans) {
     const place = stores.find((d) => d.id === plan.storeId);
     const fresh = place?.bundles?.find((o) => o.id === plan.offerId);
     const valid =
-      !plan.offerId ||
+      (!plan.offerId && !place?.currentMenu) ||
       (fresh &&
         plan.productIds?.length === fresh.n &&
         plan.productIds.every((id) => fresh.ids.includes(id)));
@@ -653,8 +751,15 @@ function Trip({
     );
   if (
     catalog.feed.pending &&
-    (items.some((i) => /^(gf|live)-/.test(i.productId)) ||
-      plans.some((p) => p.offerId))
+    (items.some((i) =>
+      i.storeId
+        ? catalog.selected.has(i.storeId) && !catalog.feed.done?.has(i.storeId)
+        : /^(gf|live)-/.test(i.productId),
+    ) ||
+      plans.some(
+        (p) =>
+          catalog.selected.has(p.storeId) && !catalog.feed.done?.has(p.storeId),
+      ))
   )
     return <p role="status">Checking cart prices and bundle eligibility…</p>;
   const stores = snapshot.dispensaries;
@@ -665,6 +770,13 @@ function Trip({
     items,
     plans,
   );
+
+  const archivedCents = stops
+    .filter((x) => !x.store.currentMenu)
+    .reduce((n, x) => n + x.cents, 0);
+  const partialCents = stops
+    .filter((x) => x.store.partial)
+    .reduce((n, x) => n + x.cents, 0);
   const start = locationSource === "gps" ? null : origin;
   const links = [];
   const chunk = provider === "Apple Maps" ? 10 : 4;
@@ -695,6 +807,14 @@ function Trip({
               {stops.length} {stops.length === 1 ? "stop" : "stops"}
             </small>
             <h2 aria-live="polite">{money(cents)}</h2>
+            {!!archivedCents && (
+              <small>Includes {money(archivedCents)} at archived prices</small>
+            )}
+            {!!partialCents && (
+              <small>
+                {money(partialCents)} from PotBot · Confirm at the store
+              </small>
+            )}
           </div>
           <button onClick={clear}>Clear cart</button>
         </div>
@@ -749,6 +869,20 @@ function Trip({
           )}
         </p>
       )}
+
+      {items
+        .filter((i) => !records.has(i.productId))
+        .map((i) => (
+          <article key={i.productId} className="tripStop">
+            <h3>{i.name || "Saved item"}</h3>
+            <p>
+              {i.store} · Quantity {i.quantity} · Price unavailable
+            </p>
+            <button onClick={() => quantity(i.productId, 0)}>
+              Remove item
+            </button>
+          </article>
+        ))}
       {stops.map(({ store, lines, cents: cost, mi }, index) => (
         <article key={store.id} className="tripStop">
           <div className="leafRow">
@@ -849,4 +983,67 @@ function Trip({
       ))}
     </section>
   );
+}
+
+const searchIndex = new WeakMap();
+function indexRecord({ deal: z, product: y, dispensary: o }) {
+  let cached = searchIndex.get(y);
+  if (cached) return cached;
+  const text = D0(
+    [
+      y.name,
+      y.brand,
+      y.category,
+      y.shelf,
+      y.subcategory,
+      y.strain_type,
+      y.package_size,
+      z.deal_type,
+      z.deal_text,
+      z.offer?.headline,
+      z.offer?.label,
+      z.offer?.kind,
+      z.offer?.flags?.join(" "),
+      z.offer?.units ? z.offer.units + " for " + (z.offer.total ?? "") : "",
+      o.name,
+      o.city,
+      o.alias,
+    ]
+      .filter(Boolean)
+      .join(" "),
+  );
+  const entry = { text, folded: text.replace(/[^a-z0-9]/g, "") };
+  searchIndex.set(y, entry);
+  return entry;
+}
+function useSearchIndex(records, ready) {
+  B.useEffect(() => {
+    if (!ready || !window.requestIdleCallback) return;
+    let index = 0,
+      job;
+    const work = (time) => {
+      while (index < records.length && time.timeRemaining() > 3)
+        indexRecord(records[index++]);
+      if (index < records.length) job = requestIdleCallback(work);
+    };
+    job = requestIdleCallback(work);
+    return () => cancelIdleCallback(job);
+  }, [records, ready]);
+}
+function matchesQuery(index, query) {
+  const terms = (query.searchTerms ??= query.terms.map((term) => [
+    term,
+    fold(term),
+  ]));
+  return terms.every(([term, compact]) => {
+    if (
+      ap(index.text, term) === false &&
+      (!compact || !index.folded.includes(compact))
+    )
+      return false;
+    if (/^(rise|ayr|muv|fluent|curaleaf|trulieve|goldflower)$/.test(term)) {
+      return index.text.split(/[^a-z0-9]+/).includes(term);
+    }
+    return compact.length >= 2 || ap(index.text, term);
+  });
 }

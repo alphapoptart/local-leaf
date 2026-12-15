@@ -23,7 +23,8 @@ const formatClock = (time) =>
   new Date(time).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 const whenChecked = (d) =>
   d?.currentMenu
-    ? "Checked " + formatClock(d.last_refreshed)
+    ? (d.partial ? "PotBot · Partial menu checked " : "Checked ") +
+      formatClock(d.last_refreshed)
     : "Archive · Sep 19";
 const menuCategories = {
   "Premium Flower": "Flower",
@@ -43,7 +44,10 @@ const menuCategories = {
 };
 
 function menuSource(id) {
-  return menuSources[id] || (goldStores[id] && ["gold", goldStores[id]]);
+  if (menuSources[id]) return menuSources[id];
+  if (goldStores[id]) return ["gold", goldStores[id]];
+  const info = listingStores[id];
+  return info && ["potbot", info[0], "https://potbot.co/dispensary/" + info[0]];
 }
 const sweedHosts = {
   muv: "web-ui-production.sweedpos.com/_api/proxy",
@@ -52,6 +56,7 @@ const sweedHosts = {
 };
 async function loadMenu(store, signal) {
   const [provider, code, url] = menuSource(store.id);
+  if (provider === "potbot") return publicListings(store, signal, url);
   const location = { ...store, menu_url: url || store.menu_url };
   return sweedHosts[provider]
     ? sweedMenu(location, signal, provider, code)
@@ -114,6 +119,7 @@ async function dovetailMenu(store, signal, provider, code) {
             (t) =>
               t.id &&
               typeof t.name === "string" &&
+              insideHours(t.name, store) &&
               (v.special_ids?.includes(t.id) ||
                 (!v.special_ids?.length &&
                   p.variants.length === 1 &&
@@ -150,6 +156,32 @@ async function dovetailMenu(store, signal, provider, code) {
   }
   if (received !== total) throw Error("Incomplete catalog");
   return normalizeMenu(store, items, promos);
+}
+// Some catalogs publish a scheduled promotion as active the night before.
+// Respect explicit hours in the name as well as the provider's date flags.
+function insideHours(title, store, now = new Date()) {
+  const m = String(title).match(
+    /\b(1[0-2]|0?[1-9])(?::([0-5]\d))?\s*([ap])\.?m\.?\s*(?:-|–|—|to|until)\s*(1[0-2]|0?[1-9])(?::([0-5]\d))?\s*([ap])\.?m\b/i,
+  );
+  if (!m) return true;
+  const minutes = (h, min, ap) =>
+    ((Number(h) % 12) + (ap.toLowerCase() === "p" ? 12 : 0)) * 60 +
+    Number(min || 0);
+  const start = minutes(m[1], m[2], m[3]),
+    end = minutes(m[4], m[5], m[6]);
+  const zone = store.longitude < -85 ? "America/Chicago" : "America/New_York";
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: zone,
+    hourCycle: "h23",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).formatToParts(now);
+  const current =
+    Number(parts.find((x) => x.type === "hour").value) * 60 +
+    Number(parts.find((x) => x.type === "minute").value);
+  return end > start
+    ? current >= start && current < end
+    : current >= start || current < end;
 }
 async function sweedMenu(store, signal, provider, code) {
   const products = new Map(),
@@ -208,6 +240,7 @@ async function sweedMenu(store, signal, provider, code) {
           promo.isActiveBySchedule === true &&
           !promo.isConditional &&
           promo.name &&
+          insideHours(promo.name, store) &&
           (!promo.endDate || Date.parse(promo.endDate) > Date.now()) &&
           (!promo.startDate || Date.parse(promo.startDate) <= Date.now())
         )
@@ -269,7 +302,7 @@ function normalizeMenu(store, items, promos) {
           strain_type: item.strain?.prevalence?.name,
           package_size: v.name,
           package_size_grams: grams,
-          pack_units: v.unitsInPackage,
+          pack_units: v.unitsInPackage > 1 ? v.unitsInPackage : null,
           thc_percent: lab(v.labTests?.thc),
           cbd_percent: lab(v.labTests?.cbd),
           image_url: v.images?.[0] || item.images?.[0],
@@ -335,25 +368,48 @@ function useMenus(base, cart, plans) {
   const [state, set] = B.useState({ menus: {}, pending: false, failed: 0 });
   const [cycle, bump] = B.useReducer((x) => x + 1, 0);
   const flyers = useFlyers(cycle);
-  const ids = B.useMemo(() => {
-    const list = (base.snapshot?.dispensaries || []).filter(
-      (d) =>
-        menuSource(d.id) &&
-        (d.distance <= base.radius ||
-          cart.some((x) =>
+
+  const [limit, expand] = B.useState(100);
+  B.useEffect(() => expand(100), [base.radius, base.locationName]);
+  const [requests, request] = B.useState([]);
+  const cache = B.useRef({ cycle: -1, menus: {} });
+  const { ids, remaining } = B.useMemo(() => {
+    const local = [],
+      extra = [];
+    for (const d of base.snapshot?.dispensaries || []) {
+      if (!menuSource(d.id)) continue;
+      if (d.distance <= base.radius) local.push(d);
+      if (
+        plans.some((x) => x.storeId === d.id) ||
+        cart.some(
+          (x) =>
+            x.storeId === d.id ||
             x.productId.startsWith(
               (goldStores[d.id] ? "gf-" : "live-") + d.id + "-",
             ),
-          ) ||
-          plans.some((x) => x.storeId === d.id)),
-    );
-    return list
-      .sort((a, b) => a.distance - b.distance)
-      .map((x) => x.id)
-      .join("|");
-  }, [base.snapshot, base.radius, cart, plans]);
+        ) ||
+        (requests.includes(d.id) && d.distance <= base.radius)
+      )
+        extra.push(d.id);
+    }
+    local.sort((a, b) => a.distance - b.distance);
+    const selected = new Set([
+      ...local.slice(0, limit).map((d) => d.id),
+      ...extra,
+    ]);
+    return {
+      ids: Array.from(selected).join("|"),
+      remaining: local.filter((d) => !selected.has(d.id)).length,
+    };
+  }, [base.snapshot, base.radius, cart, plans, requests, limit]);
   B.useEffect(() => {
     let hidden = document.hidden;
+    const interval = setInterval(
+      () => {
+        if (!document.hidden) bump();
+      },
+      15 * 60 * 1000,
+    );
     const visible = () => {
       if (document.hidden) hidden = true;
       else if (hidden) {
@@ -361,6 +417,7 @@ function useMenus(base, cart, plans) {
         bump();
       }
     };
+    const reconnect = () => bump();
     const resume = (e) => {
       if (e.persisted) {
         hidden = false;
@@ -369,11 +426,12 @@ function useMenus(base, cart, plans) {
     };
     document.addEventListener("visibilitychange", visible);
     window.addEventListener("pageshow", resume);
-    window.addEventListener("online", bump);
+    window.addEventListener("online", reconnect);
     return () => {
+      clearInterval(interval);
       document.removeEventListener("visibilitychange", visible);
       window.removeEventListener("pageshow", resume);
-      window.removeEventListener("online", bump);
+      window.removeEventListener("online", reconnect);
     };
   }, []);
   B.useEffect(() => {
@@ -383,17 +441,42 @@ function useMenus(base, cart, plans) {
     }
     const controller = new AbortController();
 
-    const queue = ids.split("|"),
-      menus = {},
-      limited = new Set(),
-      active = new Map();
     const stores = new Map(base.snapshot.dispensaries.map((d) => [d.id, d]));
+    const menus = {},
+      queue = [],
+      done = new Set();
+    const previous = cache.current.cycle === cycle ? cache.current.menus : {};
+    for (const id of ids.split("|")) {
+      const prior = previous[id];
+      if (prior && Date.now() - Date.parse(prior.at) < 180000) {
+        menus[id] = prior;
+        done.add(id);
+      } else queue.push(id);
+    }
+    cache.current = { cycle, menus };
+    const priority = new Set([
+      ...requests,
+      ...plans.map((p) => p.storeId),
+      ...cart.map((p) => p.storeId),
+    ]);
+    queue.sort((a, b) => Number(priority.has(b)) - Number(priority.has(a)));
+    const limited = new Set(),
+      active = new Map();
+
     let failed = 0,
       timer;
     const publish = (pending) => {
       timer = null;
       if (!controller.signal.aborted)
-        set({ menus: { ...menus }, pending, failed, checked: Date.now() });
+        set({
+          ids,
+          cycle,
+          menus: { ...menus },
+          done: new Set(done),
+          pending,
+          failed,
+          checked: Date.now(),
+        });
     };
     publish(true);
     async function worker() {
@@ -406,19 +489,25 @@ function useMenus(base, cart, plans) {
           provider = menuSource(id)[0];
         if (limited.has(provider)) {
           failed++;
+          done.add(id);
           continue;
         }
         active.set(provider, (active.get(provider) || 0) + 1);
         try {
-          menus[id] = await loadMenu(stores.get(id), controller.signal);
+          const batch = await loadMenu(stores.get(id), controller.signal);
+          if (!controller.signal.aborted) menus[id] = batch;
         } catch (error) {
           failed++;
           if (error.message === "Menu HTTP 429") limited.add(provider);
         } finally {
+          done.add(id);
           active.set(provider, active.get(provider) - 1);
         }
         if (!timer && !controller.signal.aborted)
-          timer = setTimeout(() => publish(true), 750);
+          timer = setTimeout(
+            () => publish(true),
+            Object.keys(menus).length < 10 ? 450 : 1400,
+          );
       }
     }
     Promise.all(Array.from({ length: 4 }, worker)).then(() => {
@@ -442,7 +531,13 @@ function useMenus(base, cart, plans) {
           ? {
               ...d,
               currentMenu: true,
-              menu_url: menuSource(d.id)[2] || d.menu_url,
+              partial: batch.partial,
+              announcements: batch.announcements,
+              menu_url:
+                batch.partial &&
+                d.menu_url?.startsWith("https://www.trulieve.com/")
+                  ? d.menu_url
+                  : menuSource(d.id)[2] || d.menu_url,
               last_refreshed: batch.at,
               deal_count: batch.products.length,
               bundles: batch.offers,
@@ -463,18 +558,38 @@ function useMenus(base, cart, plans) {
     ...base,
     snapshot,
     flyers,
-    refresh: bump,
-    feed: state,
+    refresh: () => {
+      if (
+        base.snapshot?.archiveUnavailable ||
+        base.snapshot?.directoryUnavailable ||
+        base.error
+      ) {
+        catalogRequest = null;
+        directoryRequest = readDirectory();
+        base.refresh();
+      }
+      bump();
+    },
+    feed:
+      ids && (state.ids !== ids || state.cycle !== cycle)
+        ? { ...state, pending: true, done: new Set() }
+        : state,
     available: !!ids,
+    remaining,
+    loadMore: () => expand((n) => n + 50),
+    requestStore: (id) =>
+      request((prev) => (prev.includes(id) ? prev : [id, ...prev])),
+    selected: new Set(ids.split("|")),
   };
 }
 function FeedStatus({ catalog, only, toggle }) {
   const { pending, failed, menus, checked } = catalog.feed;
-  const count = Object.keys(menus).filter((id) =>
-    catalog.snapshot?.dispensaries.some(
-      (d) => d.id === id && d.distance <= catalog.radius,
-    ),
-  ).length;
+  const checkedStores =
+    catalog.snapshot?.dispensaries.filter(
+      (d) => d.distance <= catalog.radius && menus[d.id],
+    ) || [];
+  const count = checkedStores.length,
+    partial = checkedStores.filter((d) => d.partial).length;
   return (
     <div className={"feedBar" + (pending || !count ? " inactiveFeed" : "")}>
       <span role="status">
@@ -492,12 +607,25 @@ function FeedStatus({ catalog, only, toggle }) {
               : catalog.loading
                 ? "Loading menus…"
                 : "No connected menus in range"}
+        {partial > 0 ? " · " + partial + " partial" : ""}
         {failed && count ? " · " + failed + " unavailable" : ""}
       </span>
-      <span>Archived prices · {archiveDate}</span>
+      <span>
+        {catalog.snapshot?.archiveUnavailable
+          ? "Archive unavailable"
+          : catalog.snapshot?.directoryUnavailable
+            ? "Directory incomplete"
+            : "Archive · " + archiveDate}
+      </span>
+      {catalog.remaining > 0 && (
+        <button onClick={catalog.loadMore} disabled={pending}>
+          Check {Math.min(50, catalog.remaining)} more ({catalog.remaining}{" "}
+          left)
+        </button>
+      )}
       {toggle && !!(count || only) && (
         <button aria-pressed={only} onClick={() => toggle(!only)}>
-          {only ? "Show archive too" : "Fresh only"}
+          {only ? "Show archive too" : "Hide archive"}
         </button>
       )}
       <button onClick={catalog.refresh} disabled={pending}>
@@ -511,6 +639,7 @@ const flyerSource =
 function useFlyers(cycle) {
   const [data, setData] = B.useState(null);
   B.useEffect(() => {
+    setData(null);
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 20000);
     let current = true;
@@ -554,9 +683,25 @@ function useFlyers(cycle) {
   }, [cycle]);
   return data;
 }
-function Flyers({ data }) {
+function FlyerPhoto({ url, index }) {
+  const [failed, setFailed] = B.useState(false);
+  return failed ? (
+    <span>Flyer {index + 1} could not load. Open original ↗</span>
+  ) : (
+    <img
+      loading="lazy"
+      decoding="async"
+      referrerPolicy="no-referrer"
+      src={url}
+      alt={"Open promotion " + (index + 1) + " from FL Cannabis Deals"}
+      onError={() => setFailed(true)}
+    />
+  );
+}
+function Flyers({ data, catalog }) {
   return (
     <section className="flyers">
+      <ChainOffers catalog={catalog} />
       <h2>Florida deal flyers</h2>
       <p>
         Statewide offers from{" "}
@@ -576,15 +721,80 @@ function Flyers({ data }) {
         <div className="leafGrid">
           {data.urls.map((url, i) => (
             <a key={url} href={url} target="_blank" rel="noreferrer">
-              <img
-                loading="lazy"
-                referrerPolicy="no-referrer"
-                src={url}
-                alt={"Open promotion " + (i + 1) + " from FL Cannabis Deals"}
-              />
+              <FlyerPhoto index={i} url={url} />
             </a>
           ))}
         </div>
+      )}
+    </section>
+  );
+}
+
+function ChainOffers({ catalog }) {
+  const [query, search] = B.useState("");
+  const [limit, expand] = B.useState(6);
+  const rows = B.useMemo(() => {
+    const result = new Map();
+    for (const d of catalog.snapshot?.dispensaries || []) {
+      if (d.distance > catalog.radius) continue;
+      for (const sale of d.announcements || []) {
+        const key = sale.chain + "|" + sale.name;
+        if (!result.has(key)) result.set(key, { ...sale, key });
+      }
+    }
+    return Array.from(result.values());
+  }, [catalog.snapshot, catalog.radius]);
+  const shown = rows.filter((x) => matches(x.chain + " " + x.name, query));
+  return (
+    <section className="reportedOffers">
+      <h2>Chain offers</h2>
+      <p>
+        Offers reported by{" "}
+        <a href="https://potbot.co/deals" target="_blank" rel="noreferrer">
+          PotBot ↗
+        </a>{" "}
+        for chains nearby. Check dates and participating locations. These offers
+        are excluded from cart totals.
+      </p>
+      <div className="leafTools">
+        <input
+          type="search"
+          aria-label="Search chain offers"
+          placeholder="Search stores or offers"
+          value={query}
+          onChange={(e) => {
+            search(e.target.value);
+            expand(6);
+          }}
+        />
+      </div>
+      <p role="status">
+        {shown.length
+          ? shown.length + " offers"
+          : catalog.feed.pending
+            ? "Checking offers…"
+            : query
+              ? "No matching offers"
+              : "No dated offers found nearby"}
+      </p>
+      <div className="leafGrid">
+        {shown.slice(0, limit).map((s) => (
+          <article className="bundleCard" key={s.key}>
+            <div className="leafRow">
+              <strong>{s.chain}</strong>
+              <small>{s.end}</small>
+            </div>
+            <h3>{s.name}</h3>
+            <a href={s.url} target="_blank" rel="noreferrer">
+              See source ↗
+            </a>
+          </article>
+        ))}
+      </div>
+      {shown.length > limit && (
+        <button className="leafCTA" onClick={() => expand(limit + 12)}>
+          Show more offers
+        </button>
       )}
     </section>
   );
