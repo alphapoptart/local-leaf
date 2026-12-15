@@ -249,7 +249,7 @@ function Directory({
               )}
             {productIndexEnabled(d) && (
               <button className="indexOpen" onClick={() => showIndex(d)}>
-                Search Curaleaf product links →
+                {productLinkAction(d)} →
               </button>
             )}
           </article>

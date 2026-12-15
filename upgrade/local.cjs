@@ -40,6 +40,7 @@ const browser = require("./browser-pool.cjs")(() =>
   }),
 );
 
+const trulieve = require("./trulieve.cjs").reader(browser);
 function finish(res, code, type, data) {
   res.writeHead(code, {
     "Content-Type": type,
@@ -56,6 +57,26 @@ const server = http.createServer(async (req, res) => {
   const pathname = req.url.split("?")[0];
   if (!pathname.startsWith(base)) return reject();
   const name = pathname.slice(base.length) || "index.html";
+  if (name === "trulieve-index" || name.startsWith("reference-price/")) {
+    if (
+      req.headers["x-local-leaf"] !== "catalog" ||
+      req.headers["sec-fetch-site"] !== "same-origin"
+    )
+      return reject(403);
+    try {
+      if (name === "trulieve-index")
+        return finish(
+          res,
+          200,
+          types[".json"],
+          JSON.stringify(await trulieve.catalog()),
+        );
+      const price = await trulieve.price(name.slice("reference-price/".length));
+      return finish(res, 200, types[".json"], JSON.stringify(price));
+    } catch {
+      return reject(503);
+    }
+  }
   if (name.startsWith("product-index/")) {
     const id = name.slice("product-index/".length);
     if (
@@ -160,7 +181,7 @@ const server = http.createServer(async (req, res) => {
         .toString()
         .replace(
           "</head>",
-          '<meta name="leaf-index" content="1"><meta name="leaf-direct" content="' +
+          '<meta name="leaf-price" content="1"><meta name="leaf-index" content="1"><meta name="leaf-direct" content="' +
             Object.keys(stores).join(",") +
             '"><meta name="leaf-operator" content="' +
             feeds.ids.join(",") +

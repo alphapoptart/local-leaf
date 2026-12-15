@@ -1588,3 +1588,34 @@ body {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+
+.storeShortcuts { margin: 18px 0 0; }
+.storeShortcuts label { display: block; font-weight: 600; }
+.storeShortcuts input {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 46px;
+  padding: 10px;
+  margin: 8px 0 14px;
+  border: 1px solid #bcbfaf;
+  border-radius: 10px;
+  font-size: 16px;
+  color: inherit;
+  background: white;
+}
+.storeShortcuts > small { margin-top: 8px; }
+.referenceRow { padding: 0 4px 10px 0; }
+.referenceRow > div { display: flex; align-items: center; gap: 10px; }
+.referenceRow > div button {
+  width: auto;
+  margin: 0;
+  padding: 7px 12px;
+  font-size: 13px;
+  flex-shrink: 0;
+}
+.referenceRow button:disabled { opacity: .65; }
+.referenceRow small { text-transform: none; }
+@media (max-width: 360px) {
+  .referenceRow > div { flex-wrap: wrap; gap: 5px; }
+}

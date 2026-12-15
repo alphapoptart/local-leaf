@@ -19,8 +19,214 @@ function RetailerLink({ store }) {
   ) : null;
 }
 function productIndexEnabled(store) {
-  return linkedCatalog.pages.has(store.id);
+  return !!linkBrand(store);
 }
+function linkBrand(store) {
+  if (linkedCatalog.pages.has(store.id)) return "Curaleaf";
+  const url = retailerUrl(store) || "";
+  if (url.startsWith("https://www.trulieve.com/dispensaries/florida/"))
+    return "Trulieve";
+  if (url.startsWith("https://ayrdispensaries.com/stores/")) return "AYR";
+  if (
+    url.startsWith("https://risecannabis.com/") &&
+    url.endsWith("/medical-menu/")
+  )
+    return "RISE";
+}
+function productLinkAction(store) {
+  const brand = linkBrand(store);
+  return brand === "AYR"
+    ? "Search the AYR menu"
+    : brand === "RISE"
+      ? "Browse RISE categories"
+      : "Search " + brand + " product links";
+}
+function StoreShortcuts({ url, brand }) {
+  const [text, set] = B.useState("");
+  if (brand === "AYR") {
+    const dest = new URL(url);
+    dest.searchParams.set("dtche[path]", "products");
+    dest.searchParams.set("dtche[search]", text.trim());
+    return (
+      <div className="storeShortcuts">
+        <label>
+          Search at this AYR store
+          <input
+            type="search"
+            maxLength={120}
+            placeholder="Product or brand"
+            value={text}
+            onChange={(e) => set(e.target.value)}
+          />
+        </label>
+        {text.trim() && (
+          <a href={dest.href} target="_blank" rel="noreferrer">
+            Search on AYR ↗
+          </a>
+        )}
+        <small>
+          Opening the link shares your search with AYR. If the menu resets,
+          enter the same search there.
+        </small>
+      </div>
+    );
+  }
+  return (
+    <div className="indexItems storeShortcuts">
+      {Object.entries({
+        Flower: "flower",
+        "Pre-rolls": "pre-roll",
+        Vapes: "vape",
+        Edibles: "edible",
+        Concentrates: "extract",
+        Tinctures: "tincture",
+        Topicals: "topical",
+      }).map(([name, filter]) => {
+        const dest = new URL(url);
+        dest.searchParams.set("refinementList[root_types][]", filter);
+        return (
+          <a key={filter} href={dest.href} target="_blank" rel="noreferrer">
+            {name}
+            <span>↗</span>
+          </a>
+        );
+      })}
+    </div>
+  );
+}
+let trulieveRequest,
+  catalogTime = 0;
+function getTrulieveLinks() {
+  if (Date.now() - catalogTime > 300000) trulieveRequest = null;
+  return (trulieveRequest ??= (async () => {
+    catalogTime = Date.now();
+    let slugs;
+    if (
+      location.hostname === "127.0.0.1" &&
+      document.querySelector('meta[name="leaf-price"]')
+    ) {
+      const res = await fetch("/local-leaf/trulieve-index", {
+        headers: { "X-Local-Leaf": "catalog" },
+        signal: menuDeadline(13000),
+        cache: "no-store",
+        credentials: "omit",
+      });
+      if (!res.ok) throw Error("Unavailable");
+      slugs = await res.json();
+    } else {
+      const r = await fetch("/local-leaf/data/trulieve-links.bin", {
+        signal: menuDeadline(12000),
+      });
+      if (!r.ok) throw Error("Catalog unavailable");
+      slugs = await new Response(
+        r.body.pipeThrough(new DecompressionStream("gzip")),
+      ).json();
+    }
+    if (
+      !Array.isArray(slugs) ||
+      !slugs.length ||
+      slugs.some((x) => !/^[a-z0-9-]{1,220}$/.test(x))
+    )
+      throw Error("Invalid product links");
+    const types = [
+      ["Pre-rolls", /pre-?roll/],
+      ["Flower", /flower|minis/],
+      ["Vapes", /vape|cartridge|vaporiz|trupod/],
+      ["Edibles", /gumm|edible|chocolate|chews/],
+      ["Concentrates", /rosin|shatter|concentrate|crumble|live-resin/],
+    ];
+    return slugs.map((path) => ({
+      path,
+      label: path.replace(/-\d+$/, "").replaceAll("-", " "),
+      category: types.find(([, rx]) => rx.test(path))?.[0] || "Other",
+    }));
+  })().catch((e) => {
+    trulieveRequest = null;
+    throw e;
+  }));
+}
+function ReferenceRow({ item }) {
+  const [result, set] = B.useState(null);
+  const available =
+    location.hostname === "127.0.0.1" &&
+    document.querySelector('meta[name="leaf-price"]');
+  B.useEffect(() => {
+    if (!result?.cents) return;
+    const expire = () => {
+      if (Date.now() - Date.parse(result.at) >= 120000) set(null);
+    };
+    const timer = setTimeout(
+      () => set(null),
+      Math.max(0, 120000 - (Date.now() - Date.parse(result.at))),
+    );
+    document.addEventListener("visibilitychange", expire);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", expire);
+    };
+  }, [result]);
+  async function check() {
+    set("loading");
+    try {
+      const r = await fetch("/local-leaf/reference-price/" + item.path, {
+        cache: "no-store",
+        credentials: "omit",
+        signal: menuDeadline(30000),
+        headers: { "X-Local-Leaf": "catalog" },
+      });
+      if (!r.ok) throw Error();
+      const x = await r.json();
+      if (
+        x.slug !== item.path ||
+        !Number.isSafeInteger(x.cents) ||
+        x.cents <= 0 ||
+        typeof x.title !== "string" ||
+        !(Math.abs(Date.now() - Date.parse(x.at)) < 120000)
+      )
+        throw Error();
+      set(x);
+    } catch {
+      set("failed");
+    }
+  }
+  return (
+    <div className="referenceRow">
+      <a
+        href={"https://www.trulieve.com/product/" + item.path}
+        target="_blank"
+        rel="noreferrer"
+      >
+        <span>
+          <small>{item.category}</small>
+          {result?.title || item.label}
+        </span>
+        <span>↗</span>
+      </a>
+      {available && (
+        <div>
+          <button disabled={result === "loading"} onClick={check}>
+            {result === "loading"
+              ? "Checking…"
+              : result?.cents
+                ? "Recheck"
+                : "Check page price"}
+          </button>
+          <small role="status">
+            {result?.cents
+              ? "$" +
+                (result.cents / 100).toFixed(2) +
+                " · Reference only · " +
+                formatClock(result.at)
+              : result === "failed"
+                ? "Price unavailable. Check the product page."
+                : ""}
+          </small>
+        </div>
+      )}
+    </div>
+  );
+}
+
 const browserIndex = linkedCatalog.createReader();
 function ProductIndex({ store, close }) {
   const dialog = B.useRef(null);
@@ -30,6 +236,9 @@ function ProductIndex({ store, close }) {
     [attempt, retry] = B.useReducer((n) => n + 1, 0),
     [limit, more] = B.useState(30);
   const url = retailerUrl(store);
+  const brand = linkBrand(store),
+    tru = brand === "Trulieve",
+    external = brand === "RISE" || brand === "AYR";
   B.useEffect(() => {
     const el = dialog.current;
     el.showModal();
@@ -41,6 +250,12 @@ function ProductIndex({ store, close }) {
     let active = true;
     set(null);
     async function load() {
+      if (external) return;
+      if (tru) {
+        const entries = await getTrulieveLinks();
+        if (active) set(entries);
+        return;
+      }
       let body;
       if (
         location.hostname === "127.0.0.1" &&
@@ -83,11 +298,11 @@ function ProductIndex({ store, close }) {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [store.id, url, attempt]);
+  }, [store.id, url, attempt, tru, external]);
   const items = (data || []).filter(
     (x) =>
       (!category || category === x.category) &&
-      matches(x.label + " " + x.category, query),
+      (!query.trim() || matches(x.label + " " + x.category, query)),
   );
   return (
     <dialog
@@ -109,7 +324,9 @@ function ProductIndex({ store, close }) {
       <div className="indexBody">
         <div className="indexHead">
           <div>
-            <small>Curaleaf · Product links</small>
+            <small>
+              {brand} · {external ? "Store menu" : "Product links"}
+            </small>
             <h2 id="indexHead">{store.name}</h2>
           </div>
           <button
@@ -122,11 +339,16 @@ function ProductIndex({ store, close }) {
         </div>
         <span>{addressLabel(store)}</span>
         <p>
-          Names come from Curaleaf’s page links. Open a product to confirm its
-          size, price and availability at this store.
+          {tru
+            ? "Trulieve’s catalog spans multiple states. Page prices are for reference only. Confirm local availability and price with this store."
+            : external
+              ? "Open the official menu to see current prices and availability. The store may ask you to verify access."
+              : "Names come from Curaleaf’s page links. Open a product to confirm its size, price and availability at this store."}
         </p>
         <RetailerLink store={store} />
-        {data === null ? (
+        {external ? (
+          <StoreShortcuts url={url} brand={brand} />
+        ) : data === null ? (
           <p role="status">Looking up product pages…</p>
         ) : data === false ? (
           <p role="status">
@@ -174,20 +396,24 @@ function ProductIndex({ store, close }) {
                   Clear search and category
                 </button>
               )}
-              {items.slice(0, limit).map((x) => (
-                <a
-                  href={url + "/" + x.path}
-                  key={x.path}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  <span>
-                    <small>{x.category}</small>
-                    {x.label}
-                  </span>
-                  <span aria-hidden="true">↗</span>
-                </a>
-              ))}
+              {items.slice(0, limit).map((x) =>
+                tru ? (
+                  <ReferenceRow key={x.path} item={x} />
+                ) : (
+                  <a
+                    href={url + "/" + x.path}
+                    key={x.path}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <span>
+                      <small>{x.category}</small>
+                      {x.label}
+                    </span>
+                    <span aria-hidden="true">↗</span>
+                  </a>
+                ),
+              )}
               {items.length > limit && (
                 <button onClick={() => more((n) => n + 30)}>
                   Show {Math.min(30, items.length - limit)} more

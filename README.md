@@ -234,3 +234,27 @@ the browser disconnects.
 Run `node upgrade/check-links.cjs` for the offline link, cache, browser recovery
 and timeout tests. The existing menu and quality checks also cover throttling,
 targeted retry, failed refreshes and store lookup from an empty search.
+
+## Product discovery outside the priced menu
+
+The [Trulieve sitemap](https://www.trulieve.com/pwa-sitemap.xml) lists
+products across markets. The local helper checks for new links on first use
+and again after 24 hours. If that fails it retains the previous catalog or
+uses the bundled index and retries after five minutes on the next request.
+Run `node upgrade/trulieve.cjs` to rebuild the compressed static index.
+Product names and category filters in this search are derived from URL text.
+
+In the local preview, **Check page price** opens one public Trulieve page in
+a new browser context. Only links in the catalog are accepted. A reference
+price requires the exact canonical URL, matching visible and metadata prices
+in USD, and the page's Set Location prompt. It expires after two minutes.
+This is the displayed product-page price at retrieval time. It provides no
+evidence of a specific store's stock, pricing, package eligibility or discounts.
+Reference prices never enter cart totals, price sorting or deal comparisons.
+The static build opens product links without the helper.
+
+RISE category shortcuts and AYR search open the selected retailer location.
+Only following the AYR link sends the search phrase to AYR. The destination
+may require verification or reset the filter. These links provide no verified
+prices. Curaleaf product discovery continues to use its store-specific index.
+Run `node upgrade/check-trulieve.cjs` for isolated catalog and pricing checks.
