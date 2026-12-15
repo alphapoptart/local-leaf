@@ -35,6 +35,7 @@ function linkBrand(store) {
 }
 function productLinkAction(store) {
   const brand = linkBrand(store);
+  if (brand === "Trulieve") return "Open Florida store options";
   return brand === "AYR"
     ? "Search the AYR menu"
     : brand === "RISE"
@@ -94,135 +95,77 @@ function StoreShortcuts({ url, brand }) {
     </div>
   );
 }
-let trulieveRequest,
-  catalogTime = 0;
-function getTrulieveLinks() {
-  if (Date.now() - catalogTime > 300000) trulieveRequest = null;
-  return (trulieveRequest ??= (async () => {
-    catalogTime = Date.now();
-    let slugs;
-    if (
-      location.hostname === "127.0.0.1" &&
-      document.querySelector('meta[name="leaf-price"]')
-    ) {
-      const res = await fetch("/local-leaf/trulieve-index", {
-        headers: { "X-Local-Leaf": "catalog" },
-        signal: menuDeadline(13000),
-        cache: "no-store",
-        credentials: "omit",
-      });
-      if (!res.ok) throw Error("Unavailable");
-      slugs = await res.json();
-    } else {
-      const r = await fetch("/local-leaf/data/trulieve-links.bin", {
-        signal: menuDeadline(12000),
-      });
-      if (!r.ok) throw Error("Catalog unavailable");
-      slugs = await new Response(
-        r.body.pipeThrough(new DecompressionStream("gzip")),
-      ).json();
-    }
-    if (
-      !Array.isArray(slugs) ||
-      !slugs.length ||
-      slugs.some((x) => !/^[a-z0-9-]{1,220}$/.test(x))
-    )
-      throw Error("Invalid product links");
-    const types = [
-      ["Pre-rolls", /pre-?roll/],
-      ["Flower", /flower|minis/],
-      ["Vapes", /vape|cartridge|vaporiz|trupod/],
-      ["Edibles", /gumm|edible|chocolate|chews/],
-      ["Concentrates", /rosin|shatter|concentrate|crumble|live-resin/],
-    ];
-    return slugs.map((path) => ({
-      path,
-      label: path.replace(/-\d+$/, "").replaceAll("-", " "),
-      category: types.find(([, rx]) => rx.test(path))?.[0] || "Other",
-    }));
-  })().catch((e) => {
-    trulieveRequest = null;
-    throw e;
-  }));
-}
-function ReferenceRow({ item }) {
-  const [result, set] = B.useState(null);
-  const available =
+function Verification({ store, brand }) {
+  const supported =
     location.hostname === "127.0.0.1" &&
-    document.querySelector('meta[name="leaf-price"]');
-  B.useEffect(() => {
-    if (!result?.cents) return;
-    const expire = () => {
-      if (Date.now() - Date.parse(result.at) >= 120000) set(null);
-    };
-    const timer = setTimeout(
-      () => set(null),
-      Math.max(0, 120000 - (Date.now() - Date.parse(result.at))),
-    );
-    document.addEventListener("visibilitychange", expire);
-    return () => {
-      clearTimeout(timer);
-      document.removeEventListener("visibilitychange", expire);
-    };
-  }, [result]);
-  async function check() {
-    set("loading");
+    document.querySelector('meta[name="leaf-verification"]') &&
+    ["Trulieve", "Curaleaf"].includes(brand);
+  const [state, show] = B.useState(""),
+    [busy, setBusy] = B.useState(false);
+  const labels = {
+    open: "Complete any prompts in the store window. Keep it open, then test the reload.",
+    closed: "No store window is open.",
+    prompt: "The store is asking you to confirm again.",
+    challenge: "The site requires a normal browser. Use the store menu link.",
+    different: "Return to this Florida store’s original page before testing.",
+    menu: "The menu stayed visible after reload. Prices have not been imported.",
+    location:
+      "The location page stayed visible after reload. Menu access is unconfirmed.",
+    unknown: "The page could not be confirmed. Check the store window.",
+    error: "The check is unavailable. Open the store menu directly.",
+  };
+  async function run(action) {
+    setBusy(true);
     try {
-      const r = await fetch("/local-leaf/reference-price/" + item.path, {
-        cache: "no-store",
-        credentials: "omit",
-        signal: menuDeadline(30000),
-        headers: { "X-Local-Leaf": "catalog" },
-      });
+      const r = await fetch(
+        "/local-leaf/verification/" + action + "/" + store.id,
+        {
+          method: "POST",
+          credentials: "omit",
+          headers: { "X-Local-Leaf": "interactive" },
+          signal: menuDeadline(45000),
+        },
+      );
       if (!r.ok) throw Error();
-      const x = await r.json();
-      if (
-        x.slug !== item.path ||
-        !Number.isSafeInteger(x.cents) ||
-        x.cents <= 0 ||
-        typeof x.title !== "string" ||
-        !(Math.abs(Date.now() - Date.parse(x.at)) < 120000)
-      )
-        throw Error();
-      set(x);
+      show((await r.json()).state);
     } catch {
-      set("failed");
+      show("error");
+    } finally {
+      setBusy(false);
     }
   }
   return (
-    <div className="referenceRow">
-      <a
-        href={"https://www.trulieve.com/product/" + item.path}
-        target="_blank"
-        rel="noreferrer"
-      >
-        <span>
-          <small>{item.category}</small>
-          {result?.title || item.label}
-        </span>
-        <span>↗</span>
-      </a>
-      {available && (
-        <div>
-          <button disabled={result === "loading"} onClick={check}>
-            {result === "loading"
-              ? "Checking…"
-              : result?.cents
-                ? "Recheck"
-                : "Check page price"}
-          </button>
-          <small role="status">
-            {result?.cents
-              ? "$" +
-                (result.cents / 100).toFixed(2) +
-                " · Reference only · " +
-                formatClock(result.at)
-              : result === "failed"
-                ? "Price unavailable. Check the product page."
-                : ""}
-          </small>
-        </div>
-      )}
+    <div className="verifyStore">
+      <RetailerLink store={store} />
+      <details>
+        <summary>Check whether verification lasts</summary>
+        <p>
+          Open the store menu, complete any prompts yourself, then reload that
+          same tab. Confirm the address is {addressLabel(store)}. A successful
+          reload only applies to that browser. It doesn’t connect an automatic
+          price feed.
+        </p>
+        {supported && (
+          <>
+            <p>
+              You can also test in a separate temporary window. Stay signed out.
+              Closing it ends this session.
+            </p>
+            <div>
+              <button disabled={busy} onClick={() => run("open")}>
+                Open test window
+              </button>
+              <button disabled={busy} onClick={() => run("test")}>
+                Test reload
+              </button>
+              <button disabled={busy} onClick={() => run("end")}>
+                End test
+              </button>
+            </div>
+            <small role="status">{busy ? "Please wait…" : labels[state]}</small>
+          </>
+        )}
+      </details>
     </div>
   );
 }
@@ -237,8 +180,7 @@ function ProductIndex({ store, close }) {
     [limit, more] = B.useState(30);
   const url = retailerUrl(store);
   const brand = linkBrand(store),
-    tru = brand === "Trulieve",
-    external = brand === "RISE" || brand === "AYR";
+    external = brand !== "Curaleaf";
   B.useEffect(() => {
     const el = dialog.current;
     el.showModal();
@@ -251,11 +193,6 @@ function ProductIndex({ store, close }) {
     set(null);
     async function load() {
       if (external) return;
-      if (tru) {
-        const entries = await getTrulieveLinks();
-        if (active) set(entries);
-        return;
-      }
       let body;
       if (
         location.hostname === "127.0.0.1" &&
@@ -298,7 +235,7 @@ function ProductIndex({ store, close }) {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [store.id, url, attempt, tru, external]);
+  }, [store.id, url, attempt, external]);
   const items = (data || []).filter(
     (x) =>
       (!category || category === x.category) &&
@@ -339,14 +276,12 @@ function ProductIndex({ store, close }) {
         </div>
         <span>{addressLabel(store)}</span>
         <p>
-          {tru
-            ? "Trulieve’s catalog spans multiple states. Page prices are for reference only. Confirm local availability and price with this store."
-            : external
-              ? "Open the official menu to see current prices and availability. The store may ask you to verify access."
-              : "Names come from Curaleaf’s page links. Open a product to confirm its size, price and availability at this store."}
+          {external
+            ? "Use the Florida store menu to confirm prices and availability."
+            : "Product links do not confirm this store’s prices or stock."}
         </p>
-        <RetailerLink store={store} />
-        {external ? (
+        <Verification store={store} brand={brand} />
+        {brand === "Trulieve" ? null : external ? (
           <StoreShortcuts url={url} brand={brand} />
         ) : data === null ? (
           <p role="status">Looking up product pages…</p>
@@ -396,24 +331,20 @@ function ProductIndex({ store, close }) {
                   Clear search and category
                 </button>
               )}
-              {items.slice(0, limit).map((x) =>
-                tru ? (
-                  <ReferenceRow key={x.path} item={x} />
-                ) : (
-                  <a
-                    href={url + "/" + x.path}
-                    key={x.path}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    <span>
-                      <small>{x.category}</small>
-                      {x.label}
-                    </span>
-                    <span aria-hidden="true">↗</span>
-                  </a>
-                ),
-              )}
+              {items.slice(0, limit).map((x) => (
+                <a
+                  href={url + "/" + x.path}
+                  key={x.path}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <span>
+                    <small>{x.category}</small>
+                    {x.label}
+                  </span>
+                  <span aria-hidden="true">↗</span>
+                </a>
+              ))}
               {items.length > limit && (
                 <button onClick={() => more((n) => n + 30)}>
                   Show {Math.min(30, items.length - limit)} more

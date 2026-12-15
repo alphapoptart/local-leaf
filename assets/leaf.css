@@ -1619,3 +1619,7 @@ body {
 @media (max-width: 360px) {
   .referenceRow > div { flex-wrap: wrap; gap: 5px; }
 }
+.verifyStore details {margin: 12px 0; padding:12px; background:#f3f3e9; border-radius:12px;}
+.verifyStore summary {cursor:pointer; color:#435039; font-weight:600;}
+.verifyStore details div {display:flex; gap:6px; flex-wrap:wrap; margin:10px 0;}
+.verifyStore details button {font-size:14px; padding:8px;}

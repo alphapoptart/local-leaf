@@ -40,7 +40,17 @@ const browser = require("./browser-pool.cjs")(() =>
   }),
 );
 
-const trulieve = require("./trulieve.cjs").reader(browser);
+const sessions = require("./verification.cjs").createSessions(() =>
+  require("playwright-core").chromium.launch({
+    headless: false,
+    channel:
+      process.env.BROWSER_CHANNEL ||
+      (process.platform === "win32" ? "msedge" : undefined),
+    env: Object.fromEntries(
+      Object.entries(process.env).filter(([k]) => !/^LEAF_/i.test(k)),
+    ),
+  }),
+);
 function finish(res, code, type, data) {
   res.writeHead(code, {
     "Content-Type": type,
@@ -53,30 +63,28 @@ function finish(res, code, type, data) {
 }
 const server = http.createServer(async (req, res) => {
   const reject = (code = 404) => finish(res, code, "text/plain", "Unavailable");
-  if (req.headers.host !== host || req.method !== "GET") return reject(403);
+  if (req.headers.host !== host) return reject(403);
   const pathname = req.url.split("?")[0];
   if (!pathname.startsWith(base)) return reject();
   const name = pathname.slice(base.length) || "index.html";
-  if (name === "trulieve-index" || name.startsWith("reference-price/")) {
+  const session = name.match(/^verification\/(open|test|end)\/([a-z0-9-]+)$/);
+  if (session) {
     if (
-      req.headers["x-local-leaf"] !== "catalog" ||
-      req.headers["sec-fetch-site"] !== "same-origin"
+      req.method !== "POST" ||
+      req.headers.origin !== "http://" + host ||
+      req.headers["sec-fetch-site"] !== "same-origin" ||
+      req.headers["x-local-leaf"] !== "interactive"
     )
       return reject(403);
     try {
-      if (name === "trulieve-index")
-        return finish(
-          res,
-          200,
-          types[".json"],
-          JSON.stringify(await trulieve.catalog()),
-        );
-      const price = await trulieve.price(name.slice("reference-price/".length));
-      return finish(res, 200, types[".json"], JSON.stringify(price));
+      const state = await sessions.run(session[1], session[2]);
+      return finish(res, 200, types[".json"], JSON.stringify({ state }));
     } catch {
       return reject(503);
     }
   }
+  if (req.method !== "GET" || name === "data/trulieve-links.bin")
+    return reject(403);
   if (name.startsWith("product-index/")) {
     const id = name.slice("product-index/".length);
     if (
@@ -181,7 +189,7 @@ const server = http.createServer(async (req, res) => {
         .toString()
         .replace(
           "</head>",
-          '<meta name="leaf-price" content="1"><meta name="leaf-index" content="1"><meta name="leaf-direct" content="' +
+          '<meta name="leaf-verification" content="1"><meta name="leaf-index" content="1"><meta name="leaf-direct" content="' +
             Object.keys(stores).join(",") +
             '"><meta name="leaf-operator" content="' +
             feeds.ids.join(",") +
@@ -199,7 +207,7 @@ const server = http.createServer(async (req, res) => {
 });
 server.on("error", async (e) => {
   console.error(e.message);
-  await browser.close();
+  await Promise.all([browser.close(), sessions.close()]);
   process.exitCode = 1;
 });
 server.listen(port, "127.0.0.1", () =>
@@ -208,5 +216,5 @@ server.listen(port, "127.0.0.1", () =>
 for (const event of ["SIGTERM", "SIGINT"])
   process.once(event, async () => {
     server.close();
-    await browser.close();
+    await Promise.all([browser.close(), sessions.close()]);
   });

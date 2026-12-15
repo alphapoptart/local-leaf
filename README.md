@@ -235,26 +235,27 @@ Run `node upgrade/check-links.cjs` for the offline link, cache, browser recovery
 and timeout tests. The existing menu and quality checks also cover throttling,
 targeted retry, failed refreshes and store lookup from an empty search.
 
-## Product discovery outside the priced menu
+## Florida store access
 
-The [Trulieve sitemap](https://www.trulieve.com/pwa-sitemap.xml) lists
-products across markets. The local helper checks for new links on first use
-and again after 24 hours. If that fails it retains the previous catalog or
-uses the bundled index and retries after five minutes on the next request.
-Run `node upgrade/trulieve.cjs` to rebuild the compressed static index.
-Product names and category filters in this search are derived from URL text.
+Local Leaf shows Florida stores. For an area preview open
+[RISE near Fruitland Park](http://127.0.0.1:4178/local-leaf/?area=fruitland-park&stores=rise).
+This link uses a ten-mile radius from the approximate city center without
+overwriting the saved location. Open the regular app address to return to
+saved settings. Distances use the [USGS place coordinates](https://edits.nationalmap.gov/apps/gaz-domestic/public/summary/0282844).
 
-In the local preview, **Check page price** opens one public Trulieve page in
-a new browser context. Only links in the catalog are accepted. A reference
-price requires the exact canonical URL, matching visible and metadata prices
-in USD, and the page's Set Location prompt. It expires after two minutes.
-This is the displayed product-page price at retrieval time. It provides no
-evidence of a specific store's stock, pricing, package eligibility or discounts.
-Reference prices never enter cart totals, price sorting or deal comparisons.
-The static build opens product links without the helper.
+Select a store and expand **Check whether verification lasts**. Complete
+the retailer's required steps yourself in its own tab and reload the same
+tab. Confirm the store address before relying on any price. RISE and AYR
+remain in the normal browser. Their verification state is not transferred
+to Local Leaf. If a prompt returns, follow the retailer's instructions.
 
-RISE category shortcuts and AYR search open the selected retailer location.
-Only following the AYR link sends the search phrase to AYR. The destination
-may require verification or reset the filter. These links provide no verified
-prices. Curaleaf product discovery continues to use its store-specific index.
-Run `node upgrade/check-trulieve.cjs` for isolated catalog and pricing checks.
+The local helper also offers a separate temporary test window for Florida
+Curaleaf and Trulieve locations. Test reload checks the visible page in
+the same window. It stops if a prompt, challenge or different location is
+detected. The test does not enter information, accept terms or save a
+browser profile. Close the window or choose End test to finish. Run
+`node upgrade/check-verification.cjs` to exercise this behavior with fixtures.
+
+These checks do not import prices or enable background feed access.
+The previous multi-state Trulieve link search and reference-price endpoint
+are disabled in the Florida app. Curaleaf product links remain store specific.

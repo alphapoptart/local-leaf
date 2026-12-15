@@ -520,7 +520,25 @@ patch(
   "p(next);s.setRadius(next.radiusMiles)",
   "p({...next,dispensaryId:next.dispensaryId&&r?.dispensaries.some(x=>x.id===next.dispensaryId&&x.distance<=next.radiusMiles)?next.dispensaryId:null});s.setRadius(next.radiusMiles)",
 );
+// An explicit area link previews this origin without replacing saved settings.
+patch(
+  "function Pp() {",
+  "function Pp() {if(fruitlandPreview)return {latitude:28.86138,longitude:-81.90647,name:'Fruitland Park, FL',source:'manual',radiusMiles:10};",
+);
+patch(
+  "window.localStorage.setItem(\n          w0,",
+  "if(!fruitlandPreview)window.localStorage.setItem(\n          w0,",
+);
+patch(
+  '[T, z] = B.useState("browse")',
+  '[T, z] = B.useState(fruitlandPreview?"stores":"browse")',
+);
+patch(
+  "[storeSearch,setStoreSearch]=B.useState('')",
+  "[storeSearch,setStoreSearch]=B.useState(fruitlandPreview&&new URLSearchParams(location.search).get('stores')==='rise'?'RISE':'')",
+);
 const code =
+  "const fruitlandPreview=new URLSearchParams(location.search).get('area')==='fruitland-park';\n" +
   "const storeLinks=" +
   read("upgrade/store-links.json") +
   ";\nconst linkedCatalog=(" +
