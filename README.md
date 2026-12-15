@@ -110,3 +110,27 @@ No server-side application is required.
 [Port St. Lucie](https://www.findlatitudeandlongitude.com/r/2100%2BNW%2BCourtyard%2BCir%2C%2BPort%2BSt%2BLucie%2C%2BFL%2B34986%2C%2BUSA/258336/)
 provided supplemental address information. Historical menus come from Weedmaps
 and RISE. Local Leaf is independent and informational. It does not place orders.
+
+## Local GrowHealthy preview
+
+The review build can read all pages of the published GrowHealthy medical menu
+for 26 Florida locations. On Windows with Node 24 and Microsoft Edge installed,
+run these commands from the repository root.
+
+```sh
+npm install --no-save --package-lock=false playwright-core@1.66.0
+node upgrade/check-storefront.cjs
+node upgrade/local.cjs
+```
+
+Open http://127.0.0.1:4178/local-leaf/ and leave the helper running.
+The helper reads the storefront as the app requests each store. It checks
+store identity, address, medical menu type, pagination, unique product counts
+and prices by package. Missing or inconsistent pages fail the check.
+Only published prices at the time of the check are available. Promotion text
+does not establish bundle eligibility, stock at checkout or personalized discounts.
+
+This is a local pilot. GitHub Pages and standalone HTML cannot run the helper.
+The other 569 partial listings still need verified full sources. Production
+use should use approved operator feeds with server-side credentials, rate
+limits, source timestamps and permission to display the data.

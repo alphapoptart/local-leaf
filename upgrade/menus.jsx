@@ -23,8 +23,11 @@ const formatClock = (time) =>
   new Date(time).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 const whenChecked = (d) =>
   d?.currentMenu
-    ? (d.partial ? "PotBot · Partial menu checked " : "Checked ") +
-      formatClock(d.last_refreshed)
+    ? (d.catalogCount
+        ? d.catalogCount + " products · Full menu checked "
+        : d.partial
+          ? "PotBot · Partial menu checked "
+          : "Checked ") + formatClock(d.last_refreshed)
     : "Archive · Sep 19";
 const menuCategories = {
   "Premium Flower": "Flower",
@@ -43,7 +46,92 @@ const menuCategories = {
   Oral: "Oral",
 };
 
+const localMenus = new Set(
+  typeof document !== "undefined" && location.hostname === "127.0.0.1"
+    ? (document.querySelector('meta[name="leaf-direct"]')?.content || "").split(
+        ",",
+      )
+    : [],
+);
+async function fullStoreMenu(store, signal) {
+  const response = await fetch(
+    "/local-leaf/full-menu/" + encodeURIComponent(store.id),
+    {
+      cache: "no-store",
+      credentials: "omit",
+      headers: { "X-Local-Leaf": "catalog" },
+      signal: AbortSignal.any([signal, AbortSignal.timeout(55000)]),
+    },
+  );
+  if (!response.ok) throw Error("Menu HTTP " + response.status);
+  const data = await response.json();
+  const { rows, total, url, at } = data;
+  if (
+    data.id !== store.id ||
+    !Number.isInteger(total) ||
+    total <= 0 ||
+    !Array.isArray(rows) ||
+    rows.length < total ||
+    !Number.isFinite(Date.parse(at)) ||
+    Math.abs(Date.now() - Date.parse(at)) > 120000 ||
+    new URL(url).origin !== "https://growhealthy.com"
+  )
+    throw Error("Invalid store response");
+  const products = [],
+    deals = [];
+  for (const x of rows) {
+    const id = "live-" + store.id + "-gh-" + x.key;
+    const promotions = (x.promotions || []).filter((t) =>
+      insideHours(t, store),
+    );
+    const pct = Math.round(100 * (1 - x.price / x.regular));
+    products.push(
+      Tp({
+        id,
+        dispensary_id: store.id,
+        name: x.name,
+        brand: x.brand,
+        category: x.category,
+        shelf: x.category,
+        package_size: x.size,
+        package_size_grams: x.grams,
+        thc_percent: x.thc,
+        cbd_percent: x.cbd,
+        strain_type: x.strain,
+        image_url: x.image,
+        inventory_status: "unknown",
+      }),
+    );
+    deals.push(
+      Mp({
+        id: "d-" + id,
+        product_id: id,
+        dispensary_id: store.id,
+        current_price: x.price,
+        regular_price: x.regular,
+        unit_price: x.grams > 0 ? x.price / x.grams : null,
+        on_sale: x.price < x.regular,
+        discount_pct: pct,
+        deal_type: pct ? "Percent off" : null,
+        deal_text: promotions.join(" · ") || (pct ? "-" + pct + "%" : ""),
+        source_url: url,
+        first_seen_at: at,
+        refreshed_at: at,
+        last_seen_at: at,
+        raw_source_values: {
+          live: true,
+          has_price: true,
+          discount_pct: pct,
+          promotions,
+        },
+      }),
+    );
+  }
+  return { products, deals, at, offers: [], catalogCount: total, source: url };
+}
+
 function menuSource(id) {
+  if (localMenus.has(id)) return ["grow", id];
   if (menuSources[id]) return menuSources[id];
   if (goldStores[id]) return ["gold", goldStores[id]];
   const info = listingStores[id];
@@ -56,6 +144,7 @@ const sweedHosts = {
 };
 async function loadMenu(store, signal) {
   const [provider, code, url] = menuSource(store.id);
+  if (provider === "grow") return fullStoreMenu(store, signal);
   if (provider === "potbot") return publicListings(store, signal, url);
   const location = { ...store, menu_url: url || store.menu_url };
   return sweedHosts[provider]
@@ -532,12 +621,13 @@ function useMenus(base, cart, plans) {
               ...d,
               currentMenu: true,
               partial: batch.partial,
+              catalogCount: batch.catalogCount,
               announcements: batch.announcements,
               menu_url:
                 batch.partial &&
                 d.menu_url?.startsWith("https://www.trulieve.com/")
                   ? d.menu_url
-                  : menuSource(d.id)[2] || d.menu_url,
+                  : batch.source || menuSource(d.id)[2] || d.menu_url,
               last_refreshed: batch.at,
               deal_count: batch.products.length,
               bundles: batch.offers,

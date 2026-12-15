@@ -265,7 +265,7 @@ patch(
 patch('O ? "Running now" : "Not current"', '"Archived offer"');
 app = app.replace(
   "children: E0(A.inventory_status)",
-  'children: s.dispensary.partial?"Via PotBot":s.dispensary.currentMenu?E0(A.inventory_status):"Archived"',
+  'children: s.dispensary.catalogCount?"Direct menu":s.dispensary.partial?"Via PotBot":s.dispensary.currentMenu?E0(A.inventory_status):"Archived"',
 );
 patch(
   "children: C0(O.expires_at, y)",
@@ -363,7 +363,7 @@ patch(
 patch("    inStockOnly: !0,", "    inStockOnly: false,");
 patch(
   'pp = new Set(["Flower", "Vapes", "Concentrates", "Edibles", "Pre-Rolls"])',
-  'pp = new Set(["Flower","Vapes","Concentrates","Edibles","Pre-Rolls","Oral","Tinctures","Topicals"])',
+  'pp = new Set(["Flower","Vapes","Concentrates","Edibles","Pre-Rolls","Oral","Tinctures","Topicals","Accessories","Other"])',
 );
 patch(
   "productId: r.productId,",
