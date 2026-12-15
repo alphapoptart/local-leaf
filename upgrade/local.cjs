@@ -6,7 +6,7 @@ const { chromium } = require("playwright-core");
 const stores = require("./grow-stores.json");
 const { readStore } = require("./storefront.cjs");
 const root = path.join(__dirname, ".."),
-  port = 4178,
+  port = Number(process.env.LEAF_PORT || 4178),
   host = "127.0.0.1:" + port,
   base = "/local-leaf/";
 const types = {
@@ -20,7 +20,11 @@ const types = {
   ".webmanifest": "application/manifest+json",
   ".webp": "image/webp",
 };
-const pending = new Map();
+if (!Number.isInteger(port) || port < 1024 || port > 65535)
+  throw Error("Invalid port");
+const pending = new Map(),
+  feeds = require("./operator.cjs").configured(),
+  status = new Map();
 let browser;
 function finish(res, code, type, data) {
   res.writeHead(code, {
@@ -38,17 +42,54 @@ const server = http.createServer(async (req, res) => {
   const pathname = req.url.split("?")[0];
   if (!pathname.startsWith(base)) return reject();
   const name = pathname.slice(base.length) || "index.html";
+  if (name === "coverage.json") {
+    const chains = {};
+    for (const chain of ["trulieve", "curaleaf", "rise", "ayr"]) {
+      const ids = feeds.ids.filter((id) =>
+        require("../data/locations.json").some(
+          (s) => s.id === id && s.name.toLowerCase().startsWith(chain),
+        ),
+      );
+      chains[chain] = {
+        configured: ids.length,
+        stores: ids.map((id) => ({
+          id,
+          ...(status.get(id) || { state: "not checked" }),
+          ...(Date.now() - Date.parse(status.get(id)?.asOf) >= 120000
+            ? { state: "expired" }
+            : {}),
+        })),
+      };
+    }
+    return finish(res, 200, types[".json"], JSON.stringify(chains));
+  }
   if (name.startsWith("full-menu/")) {
     const id = name.slice("full-menu/".length);
     if (
-      !Object.hasOwn(stores, id) ||
+      (!Object.hasOwn(stores, id) && !feeds.ids.includes(id)) ||
       req.headers["x-local-leaf"] !== "catalog" ||
       req.headers["sec-fetch-site"] !== "same-origin"
     )
       return reject(403);
     if (!pending.has(id)) {
-      if (pending.size >= 2) return reject(429);
-      const task = readStore(browser, id).finally(() => pending.delete(id));
+      const operator = feeds.ids.includes(id);
+      if (
+        [...pending.keys()].filter((k) => feeds.ids.includes(k) === operator)
+          .length >= 2
+      )
+        return reject(503);
+      const task = (operator ? feeds.read(id) : readStore(browser, id))
+        .then((result) => {
+          if (operator)
+            status.set(id, {
+              state: "verified",
+              asOf: result.at,
+              products: result.total,
+              options: result.rows.length,
+            });
+          return result;
+        })
+        .finally(() => pending.delete(id));
       pending.set(id, task);
     }
     try {
@@ -59,10 +100,18 @@ const server = http.createServer(async (req, res) => {
         JSON.stringify(await pending.get(id)),
       );
     } catch (e) {
-      console.warn("Store", id, e.message.split("\n")[0]);
+      if (feeds.ids.includes(id)) status.set(id, { state: "unavailable" });
+      console.warn("Menu unavailable", id);
       return reject(503);
     }
   }
+  if (
+    !name.includes("/") &&
+    !/^(index\.html|manifest\.webmanifest|icon\.svg|[a-z0-9-]+\.png)$/.test(
+      name,
+    )
+  )
+    return reject();
   if (
     !/^(?:(?:assets|data)\/)?[a-z0-9_-]+\.(?:js|css|json|png|svg|webp|woff2|webmanifest|bin|html)$/i.test(
       name,
@@ -78,6 +127,8 @@ const server = http.createServer(async (req, res) => {
           "</head>",
           '<meta name="leaf-direct" content="' +
             Object.keys(stores).join(",") +
+            '"><meta name="leaf-operator" content="' +
+            feeds.ids.join(",") +
             '"></head>',
         );
     finish(
@@ -92,6 +143,9 @@ const server = http.createServer(async (req, res) => {
 });
 (async () => {
   browser = await chromium.launch({
+    env: Object.fromEntries(
+      Object.entries(process.env).filter(([k]) => !/^LEAF_/i.test(k)),
+    ),
     channel:
       process.env.BROWSER_CHANNEL ||
       (process.platform === "win32" ? "msedge" : undefined),

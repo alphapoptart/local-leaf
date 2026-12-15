@@ -134,3 +134,71 @@ This is a local pilot. GitHub Pages and standalone HTML cannot run the helper.
 The other 569 partial listings still need verified full sources. Production
 use should use approved operator feeds with server-side credentials, rate
 limits, source timestamps and permission to display the data.
+
+## Operator feeds in the local backend
+
+Run the local preview above. The [connection report](http://127.0.0.1:4178/local-leaf/coverage.json)
+shows configured stores and the result of the most recent request for each.
+An empty list means no authorized source is configured. This backend only
+runs on the local computer. No credentials or operator snapshots ship with it.
+
+Trulieve, Curaleaf, RISE and AYR can each supply a normalized full snapshot
+per store. This is a Local Leaf input format. A provider with a different
+schema needs an adapter after access is approved. Use the authorized provider's
+store identifier and verify its street address against data/locations.json.
+Aggregate all pages from the same snapshot before setting complete to true.
+Never infer that a partial listing is complete.
+
+Set LEAF_FEEDS to an absolute path to a private JSON mapping outside this
+checkout and restart the helper. Each key is a Local Leaf directory ID.
+Example with illustrative identifiers and an inactive endpoint follows.
+
+```json
+{
+  "64985": {
+    "chain": "trulieve",
+    "externalId": "EXAMPLE_STORE_ID",
+    "menu": "https://www.trulieve.com/dispensaries/florida/orlando-south",
+    "endpoint": "https://example.invalid/approved-snapshots/EXAMPLE_STORE_ID"
+  }
+}
+```
+
+For HTTPS, set the matching server environment variable LEAF_TRULIEVE_TOKEN,
+LEAF_CURALEAF_TOKEN, LEAF_RISE_TOKEN or LEAF_AYR_TOKEN. The helper sends
+a bearer token only to the configured endpoint and rejects redirects. Use
+only trusted endpoints approved for that token. For a file export, replace
+endpoint with file and use an absolute path outside the checkout. Write
+new snapshots atomically. Do not put secrets in URLs or in the repository.
+
+The following synthetic example is intentionally expired. Use the actual
+source time in UTC, USD cents, and a stable SKU per package. Include all
+available options with a public medical price. Omit saleCents when no
+unconditional sale applies. Exclude loyalty offers and conditional bundle
+savings from the price. Optional fields include grams, brand, strain, image
+(HTTPS), thc and cbd (percentages).
+
+```json
+{
+  "chain": "trulieve",
+  "storeId": "EXAMPLE_STORE_ID",
+  "address": "9521 S Orange Blossom Trail Ste 107",
+  "city": "Orlando",
+  "asOf": "2020-01-01T00:00:00Z",
+  "market": "medical",
+  "currency": "USD",
+  "complete": true,
+  "productCount": 1,
+  "optionCount": 1,
+  "items": [
+    {"productId":"sample","sku":"sample-1","name":"Synthetic example","category":"Flower","size":"1g","regularCents":2000,"saleCents":1250}
+  ]
+}
+```
+
+The app requests snapshots on demand during menu refresh. Checks reject
+snapshots aged two minutes or more, store mismatches, duplicate SKUs, missing
+items and inconsistent prices. The counts are checked against the supplier's
+declaration. They cannot establish that the supplier reported every item.
+When a direct read fails, the app tries the labeled partial listing where
+available. Run `node upgrade/check-operator.cjs` for synthetic tests.

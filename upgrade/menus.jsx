@@ -53,7 +53,15 @@ const localMenus = new Set(
       )
     : [],
 );
+const operatorMenus = new Set(
+  typeof document !== "undefined" && location.hostname === "127.0.0.1"
+    ? (document.querySelector('meta[name="leaf-operator"]')?.content || "")
+        .split(",")
+        .filter(Boolean)
+    : [],
+);
 async function fullStoreMenu(store, signal) {
+  const operator = operatorMenus.has(store.id);
   const response = await fetch(
     "/local-leaf/full-menu/" + encodeURIComponent(store.id),
     {
@@ -74,13 +82,17 @@ async function fullStoreMenu(store, signal) {
     rows.length < total ||
     !Number.isFinite(Date.parse(at)) ||
     Math.abs(Date.now() - Date.parse(at)) > 120000 ||
-    new URL(url).origin !== "https://growhealthy.com"
+    !(operator
+      ? /^https:\/\/(www\.)?(trulieve|curaleaf|risecannabis|ayrdispensaries)\.com\//.test(
+          url,
+        )
+      : new URL(url).origin === "https://growhealthy.com")
   )
     throw Error("Invalid store response");
   const products = [],
     deals = [];
   for (const x of rows) {
-    const id = "live-" + store.id + "-gh-" + x.key;
+    const id = "live-" + store.id + (operator ? "-op-" : "-gh-") + x.key;
     const promotions = (x.promotions || []).filter((t) =>
       insideHours(t, store),
     );
@@ -131,6 +143,7 @@ async function fullStoreMenu(store, signal) {
 }
 
 function menuSource(id) {
+  if (operatorMenus.has(id)) return ["operator", id];
   if (localMenus.has(id)) return ["grow", id];
   if (menuSources[id]) return menuSources[id];
   if (goldStores[id]) return ["gold", goldStores[id]];
@@ -144,7 +157,18 @@ const sweedHosts = {
 };
 async function loadMenu(store, signal) {
   const [provider, code, url] = menuSource(store.id);
-  if (provider === "grow") return fullStoreMenu(store, signal);
+  if (provider === "grow" || provider === "operator") {
+    try {
+      return await fullStoreMenu(store, signal);
+    } catch (error) {
+      if (signal.aborted || !listingStores[store.id]) throw error;
+      return publicListings(
+        store,
+        signal,
+        "https://potbot.co/dispensary/" + listingStores[store.id][0],
+      );
+    }
+  }
   if (provider === "potbot") return publicListings(store, signal, url);
   const location = { ...store, menu_url: url || store.menu_url };
   return sweedHosts[provider]
@@ -537,7 +561,11 @@ function useMenus(base, cart, plans) {
     const previous = cache.current.cycle === cycle ? cache.current.menus : {};
     for (const id of ids.split("|")) {
       const prior = previous[id];
-      if (prior && Date.now() - Date.parse(prior.at) < 180000) {
+      if (
+        prior &&
+        Date.now() - Date.parse(prior.at) <
+          (prior.catalogCount ? 120000 : 180000)
+      ) {
         menus[id] = prior;
         done.add(id);
       } else queue.push(id);
