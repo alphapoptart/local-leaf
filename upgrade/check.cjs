@@ -240,7 +240,7 @@ process.chdir(require("path").resolve(__dirname, ".."));
     await page.locator(".leafModes button").first().click();
     assert((await live.innerText()).includes("$14"));
     await page.getByRole("button", { name: "Refresh ↻" }).click();
-    await page.getByText("Goldflower refresh unavailable").waitFor();
+    await page.getByText("Menu refresh unavailable").waitFor();
     assert.equal(await live.count(), 0);
     assert.equal(reads, 3);
     assert.deepEqual(errors, []);

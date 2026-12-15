@@ -26,6 +26,14 @@ const whenChecked = (d) =>
     ? "Checked " + formatClock(d.last_refreshed)
     : "Archive · Sep 19";
 const menuCategories = {
+  "Premium Flower": "Flower",
+  "Vape Pens": "Vapes",
+  Vapes: "Vapes",
+  Prerolls: "Pre-Rolls",
+  "Pre-Rolls": "Pre-Rolls",
+  "Pre Rolls": "Pre-Rolls",
+  Tinctures: "Oral",
+  Capsules: "Oral",
   "Flower Roll": "Pre-Rolls",
   Vaporizers: "Vapes",
   Flower: "Flower",
@@ -33,10 +41,121 @@ const menuCategories = {
   Concentrates: "Concentrates",
   Oral: "Oral",
 };
-async function goldMenu(store, signal) {
+
+function menuSource(id) {
+  return menuSources[id] || (goldStores[id] && ["gold", goldStores[id]]);
+}
+const sweedHosts = {
+  muv: "web-ui-production.sweedpos.com/_api/proxy",
+  fluent: "shop.getfluent.com/_api",
+  gold: "web-ui-prime.sweedpos.com/_api/proxy",
+};
+async function loadMenu(store, signal) {
+  const [provider, code, url] = menuSource(store.id);
+  const location = { ...store, menu_url: url || store.menu_url };
+  return sweedHosts[provider]
+    ? sweedMenu(location, signal, provider, code)
+    : dovetailMenu(location, signal, provider, code);
+}
+async function dovetailMenu(store, signal, provider, code) {
+  const jungle = provider === "jungle";
+  const url = new URL(
+    "/wp-json/dovetail-api/v1/products",
+    jungle ? "https://jungleboysflorida.com" : "https://cookiesflorida.co",
+  );
+  const items = new Map(),
+    promos = new Map();
+  let pages = 1,
+    received = 0,
+    total;
+  for (let page = 1; page <= pages; page++) {
+    url.search = new URLSearchParams({
+      page,
+      perpage: 100,
+      orderby: jungle ? "popular" : "menu_setting",
+      order: jungle ? "desc" : "asc",
+      retailer: code,
+      menutype: "medical",
+      repository: "dutchie_plus",
+      dovetail: 1,
+    });
+    const res = await fetch(url, {
+      cache: "no-store",
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
+      signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+    });
+    if (!res.ok) throw Error("Menu HTTP " + res.status);
+    const data = await res.json();
+    if (
+      !Array.isArray(data.results) ||
+      data.page !== page ||
+      !Number.isInteger(data.total) ||
+      !Number.isInteger(data.pages) ||
+      data.pages > 25 ||
+      data.pages < 0
+    )
+      throw Error("Invalid catalog");
+    pages = data.pages;
+    total = data.total;
+    received += data.results.length;
+    for (const p of data.results) {
+      const lab = (x) =>
+        x?.range?.length === 1 ? { unitAbbr: x.unit, value: x.range } : null;
+      const variants = p.variants
+        .map((v) => {
+          const size = String(v.option || v.name)
+            .trim()
+            .toLowerCase();
+          const grams =
+            { "1/8oz": 3.5, "1/4oz": 7, "1/2oz": 14, "1oz": 28 }[size] ??
+            (size.match(/^([0-9.]+)\s*g$/) ? parseFloat(size) : null);
+          const tags = (p.specials || []).filter(
+            (t) =>
+              t.id &&
+              typeof t.name === "string" &&
+              (v.special_ids?.includes(t.id) ||
+                (!v.special_ids?.length &&
+                  p.variants.length === 1 &&
+                  t.type === "SALE" &&
+                  v.price < v.regular_price)),
+          );
+          for (const t of tags) promos.set(t.id, t);
+          return {
+            id: v.id,
+            name: v.name,
+            availableQty: v.quantity,
+            price: Math.max(v.regular_price || 0, v.price),
+            promoPrice: v.price,
+            unitSize: { unitAbbr: "G", value: grams },
+            labTests: { thc: lab(p.potency_thc), cbd: lab(p.potency_cbd) },
+            promos: tags.map((t) => ({
+              id: t.id,
+              explicit: v.special_ids?.includes(t.id) === true,
+            })),
+          };
+        })
+        .filter((v) => v.promoPrice > 0);
+      items.set(p.id, {
+        id: p.id,
+        name: p.name,
+        brand: p.brand,
+        category: { name: p.category },
+        subcategory: { name: p.subcategory },
+        strain: { prevalence: { name: p.strain_type } },
+        images: [p.images?.[0]?.url],
+        variants,
+      });
+    }
+  }
+  if (received !== total) throw Error("Incomplete catalog");
+  return normalizeMenu(store, items, promos);
+}
+async function sweedMenu(store, signal, provider, code) {
   const products = new Map(),
     promos = new Map();
   let pages = 1;
+  let received = 0;
   for (let page = 1; page <= pages; page++) {
     const controller = new AbortController();
     const cancel = () => controller.abort();
@@ -45,7 +164,7 @@ async function goldMenu(store, signal) {
     const timer = setTimeout(cancel, 12000);
     try {
       const res = await fetch(
-        "https://web-ui-prime.sweedpos.com/_api/proxy/Products/GetProductList",
+        "https://" + sweedHosts[provider] + "/Products/GetProductList",
         {
           method: "POST",
           cache: "no-store",
@@ -54,7 +173,7 @@ async function goldMenu(store, signal) {
           signal: controller.signal,
           headers: {
             "Content-Type": "application/json",
-            storeid: String(goldStores[store.id]),
+            storeid: String(code),
           },
           body: JSON.stringify({
             filters: {},
@@ -79,6 +198,9 @@ async function goldMenu(store, signal) {
       )
         throw Error("Invalid menu");
       pages = Math.ceil(data.total / data.pageSize);
+      received += data.list.length;
+      if (page >= pages && received !== data.total)
+        throw Error("Incomplete menu");
       if (pages > 25 || (!data.list.length && data.total))
         throw Error("Incomplete menu");
       for (const promo of data.promos)
@@ -96,9 +218,9 @@ async function goldMenu(store, signal) {
       signal.removeEventListener("abort", cancel);
     }
   }
-  return normalizeGold(store, products, promos);
+  return normalizeMenu(store, products, promos);
 }
-function normalizeGold(store, items, promos) {
+function normalizeMenu(store, items, promos) {
   const at = new Date().toISOString(),
     products = [],
     deals = [],
@@ -119,7 +241,8 @@ function normalizeGold(store, items, promos) {
           v.orderingAvailability.reason !== "Available")
       )
         continue;
-      const id = "gf-" + store.id + "-" + v.id;
+      const id =
+        (goldStores[store.id] ? "gf-" : "live-") + store.id + "-" + v.id;
       const price =
         v.promoPrice > 0 && v.promoPrice < v.price ? v.promoPrice : v.price;
       const pct = Math.round(100 * (1 - price / v.price));
@@ -128,6 +251,8 @@ function normalizeGold(store, items, promos) {
         .filter((p) => p.isActiveBySchedule !== false && promos.has(p.id))
         .map((p) => p.id);
       for (const promoId of promoIds) {
+        if (v.promos.some((p) => p.id === promoId && p.explicit === false))
+          continue;
         if (!eligible.has(promoId)) eligible.set(promoId, []);
         eligible.get(promoId).push(id);
       }
@@ -138,7 +263,7 @@ function normalizeGold(store, items, promos) {
           dispensary_id: store.id,
           name: item.name,
           category,
-          brand: item.brand?.name || "Goldflower",
+          brand: item.brand?.name || store.name,
           shelf: item.productType?.name || item.category.name,
           subcategory: item.subcategory?.name,
           strain_type: item.strain?.prevalence?.name,
@@ -180,17 +305,24 @@ function normalizeGold(store, items, promos) {
   const offers = [];
   for (const [key, ids] of eligible) {
     const promo = promos.get(key);
-    const match = promo.name.match(
-      /^(\d+)\s+(?:[^$]*?\s+)?for\s*\$(\d+(?:\.\d+)?)/i,
-    );
+    const match =
+      promo.name.match(/(?:^|:\s*)(\d+)[ -]+for[ -]+\$(\d+(?:\.\d+)?)$/i) ||
+      promo.name.match(/^(\d+)\s+(?:[^$]*?\s+)?for\s*\$(\d+(?:\.\d+)?)/i);
     if (!match || Number(match[1]) < 2 || !Number(match[2])) continue;
     const n = Number(match[1]),
       total = Number(match[2]);
     offers.push({
-      id: "gf-bundle-" + store.id + "-" + key,
+      id:
+        (goldStores[store.id] ? "gf-bundle-" : "live-bundle-") +
+        store.id +
+        "-" +
+        key,
       n,
       total,
-      detail: promo.name.replace(/^\d+\s+for\s*\$[\d.]+\s*/i, "") || promo.name,
+      detail:
+        promo.name
+          .replace(/:\s*\d+[ -]+for[ -]+\$[\d.]+$/i, "")
+          .replace(/^\d+\s+for\s*\$[\d.]+\s*/i, "") || promo.name,
       ids,
       terms: promo.description,
       url: store.menu_url,
@@ -206,12 +338,19 @@ function useMenus(base, cart, plans) {
   const ids = B.useMemo(() => {
     const list = (base.snapshot?.dispensaries || []).filter(
       (d) =>
-        goldStores[d.id] &&
+        menuSource(d.id) &&
         (d.distance <= base.radius ||
-          cart.some((x) => x.productId.startsWith("gf-" + d.id + "-")) ||
+          cart.some((x) =>
+            x.productId.startsWith(
+              (goldStores[d.id] ? "gf-" : "live-") + d.id + "-",
+            ),
+          ) ||
           plans.some((x) => x.storeId === d.id)),
     );
-    return list.map((x) => x.id).join("|");
+    return list
+      .sort((a, b) => a.distance - b.distance)
+      .map((x) => x.id)
+      .join("|");
   }, [base.snapshot, base.radius, cart, plans]);
   B.useEffect(() => {
     let hidden = document.hidden;
@@ -243,28 +382,53 @@ function useMenus(base, cart, plans) {
       return;
     }
     const controller = new AbortController();
+
     const queue = ids.split("|"),
-      menus = {};
-    let failed = 0;
-    set((prev) => ({ ...prev, pending: true, failed: 0 }));
+      menus = {},
+      limited = new Set(),
+      active = new Map();
+    const stores = new Map(base.snapshot.dispensaries.map((d) => [d.id, d]));
+    let failed = 0,
+      timer;
+    const publish = (pending) => {
+      timer = null;
+      if (!controller.signal.aborted)
+        set({ menus: { ...menus }, pending, failed, checked: Date.now() });
+    };
+    publish(true);
     async function worker() {
       while (queue.length && !controller.signal.aborted) {
-        const id = queue.shift();
-        try {
-          menus[id] = await goldMenu(
-            base.snapshot.dispensaries.find((s) => s.id === id),
-            controller.signal,
-          );
-        } catch {
+        const index = queue.findIndex(
+          (id) => (active.get(menuSource(id)[0]) || 0) < 2,
+        );
+        if (index < 0) return;
+        const [id] = queue.splice(index, 1),
+          provider = menuSource(id)[0];
+        if (limited.has(provider)) {
           failed++;
+          continue;
         }
+        active.set(provider, (active.get(provider) || 0) + 1);
+        try {
+          menus[id] = await loadMenu(stores.get(id), controller.signal);
+        } catch (error) {
+          failed++;
+          if (error.message === "Menu HTTP 429") limited.add(provider);
+        } finally {
+          active.set(provider, active.get(provider) - 1);
+        }
+        if (!timer && !controller.signal.aborted)
+          timer = setTimeout(() => publish(true), 750);
       }
     }
-    Promise.all([worker(), worker()]).then(() => {
-      if (!controller.signal.aborted)
-        set({ menus, pending: false, failed, checked: Date.now() });
+    Promise.all(Array.from({ length: 4 }, worker)).then(() => {
+      clearTimeout(timer);
+      publish(false);
     });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
   }, [ids, cycle]);
   const snapshot = B.useMemo(() => {
     if (!base.snapshot) return null;
@@ -278,6 +442,7 @@ function useMenus(base, cart, plans) {
           ? {
               ...d,
               currentMenu: true,
+              menu_url: menuSource(d.id)[2] || d.menu_url,
               last_refreshed: batch.at,
               deal_count: batch.products.length,
               bundles: batch.offers,
@@ -314,16 +479,16 @@ function FeedStatus({ catalog, only, toggle }) {
     <div className={"feedBar" + (pending || !count ? " inactiveFeed" : "")}>
       <span role="status">
         {pending
-          ? "Checking Goldflower menus…"
+          ? "Checking menus… " + count + " updated"
           : count
-            ? "Goldflower · " +
+            ? "" +
               count +
               " menu" +
               (count === 1 ? "" : "s") +
               " checked at " +
               formatClock(checked)
             : failed
-              ? "Goldflower refresh unavailable"
+              ? "Menu refresh unavailable"
               : catalog.loading
                 ? "Loading menus…"
                 : "No connected menus in range"}

@@ -139,7 +139,13 @@ function Directory({
               </button>
             </div>
             <h3>{d.name}</h3>
-            {d.currentMenu && <small>{whenChecked(d)}</small>}
+            <small>
+              {d.currentMenu
+                ? whenChecked(d)
+                : d.deal_count
+                  ? "Archived prices · Sep 19, 2026"
+                  : "No current menu"}
+            </small>
             {d.alias && <small>{d.alias}</small>}
             <p>
               {addressLabel(d)}
@@ -335,7 +341,7 @@ function Picker({ offer, close, save }) {
       <small>{d.name}</small>
       <p>
         {offer.verified
-          ? "Products tagged by Goldflower for this offer. Confirm repeat items with the store."
+          ? "Products tagged by the store for this offer. Confirm repeat items with the store."
           : "Archived offer · Possible matches only. Confirm eligibility with the store."}
         {offer.terms && " " + offer.terms}
       </p>
@@ -647,7 +653,7 @@ function Trip({
     );
   if (
     catalog.feed.pending &&
-    (items.some((i) => i.productId.startsWith("gf-")) ||
+    (items.some((i) => /^(gf|live)-/.test(i.productId)) ||
       plans.some((p) => p.offerId))
   )
     return <p role="status">Checking cart prices and bundle eligibility…</p>;
@@ -715,7 +721,7 @@ function Trip({
         </small>
       </div>
       <p>
-        Goldflower prices refresh on open. Other estimates use Sep 19, 2026
+        Connected menus refresh on open. Other estimates use Sep 19, 2026
         prices. Confirm stock, bundle eligibility and final prices with each
         store. Taxes and fees excluded.
       </p>

@@ -7,10 +7,23 @@ AI-generated still-life artwork. Individual item images come from the menus.
 ## Price coverage
 
 On launch, return to the foreground, network reconnect or manual refresh, the
-app checks [Goldflower](https://www.goldflowerfl.com/) menus within the selected
-radius and any Goldflower stores in the cart. It requests public catalog pages
-by store number from Sweed, without account credentials or GPS coordinates.
-The directory maps 17 stores. The app uses the offer IDs on each variant to show
+app checks connected stores inside the selected radius and those in the cart.
+The directory connects 170 locations through public store menus.
+
+| Source | Locations | Catalog |
+| --- | ---: | --- |
+| [MÜV](https://muvfl.com/locations) | 86 | Sweed |
+| [FLUENT](https://getfluent.com/dispensaries/florida/) | 33 | Sweed |
+| [Goldflower](https://www.goldflowerfl.com/) | 17 | Sweed |
+| [Cookies](https://cookiesflorida.co/) | 19 | Dovetail |
+| [Jungle Boys](https://jungleboysflorida.com/) | 15 | Dovetail |
+
+Store identifiers and official links are in **upgrade/providers.jsx** and
+**upgrade/menus.jsx**. Requests omit credentials and GPS coordinates.
+The app checks up to four stores at once, with at most two per provider.
+A rate limit pauses that provider until the next refresh. A complete menu
+replaces its store's archived rows. Availability varies by store and network.
+The app uses the offer IDs on each variant to show
 the store's own selections for fixed-price bundles. Only listed single-item
 prices and explicit bundle totals count toward estimates. Offers that disappear
 or lose selected products require another check. Incomplete requests do not
@@ -67,6 +80,7 @@ Run from the repository root with Node 24.
 npm install --no-save --package-lock=false prettier@3.10.3 esbuild@0.28.2 playwright-core@1.66.0
 node upgrade/build.mjs
 npx playwright-core install chromium
+node upgrade/check-menus.cjs
 node upgrade/check.cjs
 ~~~
 

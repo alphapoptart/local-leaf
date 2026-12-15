@@ -284,7 +284,7 @@ patch(
 app = app
   .replace(
     "You're browsing archived local deals.",
-    "Goldflower updates on open. Other menus are archived.",
+    "Connected menus refresh on open. Check each listing’s date.",
   )
   .replace(
     "Archived listing from the dispensary's public menu. Prices and availability are set by the store and can change.",
@@ -295,13 +295,13 @@ app = app
   .replace('" Sep 19, 2026 "', ' " About prices "')
   .replace(
     "Menu snapshot · Sep 19, 2026",
-    "Goldflower updates on open. Other menus are archived.",
+    "Connected menus refresh on open. Check each listing’s date.",
   )
   .replace("Snapshot listings", "Menu listings")
   .replace('N.liveOnly ? "snapshot" : "total"', 'N.liveOnly ? "menu" : "total"')
   .replace(
     "A fixed snapshot of Florida menus, served as plain files with no server behind it. Your location, a quick pick and any Florida city all work exactly as they do live - only the prices are frozen, as of ",
-    "Goldflower prices refresh on open. The remaining menus are archived as of ",
+    "Connected prices refresh on open. The remaining menus are archived as of ",
   )
   .replace("Public menus within ", "Menus within ")
   .replace(
@@ -312,7 +312,10 @@ app = app
 app = app
   .replace("Search products, brands, or strains", "Product, brand or strain")
   .replace('children: "Live provider"', 'children:"Menu sources"')
-  .replace('"Weedmaps public menus"', '"Goldflower · Weedmaps archive"')
+  .replace(
+    '"Weedmaps public menus"',
+    '"Cookies, FLUENT, Goldflower, Jungle Boys, MÜV and the Weedmaps archive"',
+  )
   .replace('"Live public menu information · "', ' "Florida menus · "')
   .replace('"Archived menu information · "', ' "Florida menus · "');
 
@@ -320,17 +323,17 @@ app = app
   .replace("A fixed snapshot of Florida menus", "Florida menus")
   .replace(
     "Deals come from archived public dispensary menus near the area you pick.",
-    "Goldflower menus update on launch. Other store prices are archived.",
+    "Connected menus update on launch. Archived listings show older prices.",
   )
   .replace(
     "coordinates only decide which stores and deals are shown.",
-    "Goldflower receives store IDs, not your GPS coordinates.",
+    "Menu requests include store IDs and omit GPS coordinates.",
   )
   .replace(
     "The directory combines Florida OMMU records, store locations and archived menus. Bundle matches are estimates.",
-    "Goldflower marks eligible products. Other bundle matches use archived offer descriptions.",
+    "Connected stores mark eligible products. Other bundle matches use archived offer descriptions.",
   )
-  .replace("Weedmaps public menus", "Goldflower and archived public menus");
+  .replace("Weedmaps public menus", "Connected and archived public menus");
 
 section(
   '      i.jsxs("aside", {\n        className: "sidebar",',
@@ -356,7 +359,12 @@ patch(
   'Bt.find(group=>group[0]?.dispensary.id===U.id)?.length??d.length, " listings"',
 );
 const code =
-  ["upgrade/menus.jsx", "upgrade/shop.jsx", "upgrade/leaf.jsx"]
+  [
+    "upgrade/providers.jsx",
+    "upgrade/menus.jsx",
+    "upgrade/shop.jsx",
+    "upgrade/leaf.jsx",
+  ]
     .map(read)
     .join("\n") +
   "\n" +
