@@ -52,6 +52,7 @@ function pageHtml() {
     let p = await browser.newPage({ viewport: { width: 375, height: 812 } });
     p.setDefaultTimeout(10000);
     const errors = [];
+    const requests = [];
     p.on("pageerror", (e) => errors.push(e.message));
     await p.addInitScript(() =>
       localStorage.setItem(
@@ -85,6 +86,8 @@ function pageHtml() {
         return broken
           ? route.abort()
           : route.fulfill({ path: "icon-192.png", contentType: "image/png" });
+      if (r.url().includes("potbot.co/dispensary/") || r.headers().storeid)
+        requests.push(r.url());
       if (fail) return route.abort();
       if (r.url() === url)
         return route.fulfill({
@@ -149,6 +152,14 @@ function pageHtml() {
       live = p.locator('[data-deal-id^="d-live-375107-"]');
     await p.goto(site);
     await status();
+    await q.fill("Curaleaf qxymissing");
+    await p.getByRole("button", { name: "Check nearby store menus" }).click();
+    assert.equal(
+      await p.getByLabel("Search dispensaries").inputValue(),
+      "Curaleaf",
+    );
+    assert((await p.locator(".indexOpen").count()) > 0);
+    await modes.first().click();
     await q.fill("RISE 25% THC under $20");
     await live.first().waitFor();
     assert.equal(await live.count(), 1);
@@ -180,6 +191,20 @@ function pageHtml() {
     assert.match(await p.locator(".tripHead h2").innerText(), /^\$0/);
     assert.match(await p.locator("main").innerText(), /Example Mint/);
     wrong = false;
+    await modes.last().click();
+    await status();
+    const failedCard = p.locator('[data-store="375107"]');
+    const retry = failedCard.getByRole("button", { name: "Retry this menu" });
+    await retry.waitFor();
+    requests.length = 0;
+    await retry.click();
+    await failedCard.getByText(/Partial menu checked/).waitFor();
+    assert.deepEqual(requests, [url]);
+    assert.match(
+      await failedCard.locator("a").getAttribute("href"),
+      /risecannabis\.com.*6056\/medical-menu/,
+    );
+    assert.equal(await retry.count(), 0);
     await modes.nth(0).click();
     await refresh();
     await modes.nth(2).click();

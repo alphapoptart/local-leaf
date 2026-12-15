@@ -2,8 +2,11 @@
 const fs = require("node:fs"),
   http = require("node:http"),
   path = require("node:path");
-const { chromium } = require("playwright-core");
 const stores = require("./grow-stores.json");
+const { pages, createReader } = require("./product-index.cjs")(
+  require("./store-links.json"),
+);
+const readIndex = createReader();
 const { readStore } = require("./storefront.cjs");
 const root = path.join(__dirname, ".."),
   port = Number(process.env.LEAF_PORT || 4178),
@@ -25,7 +28,18 @@ if (!Number.isInteger(port) || port < 1024 || port > 65535)
 const pending = new Map(),
   feeds = require("./operator.cjs").configured(),
   status = new Map();
-let browser;
+const browser = require("./browser-pool.cjs")(() =>
+  require("playwright-core").chromium.launch({
+    timeout: 8000,
+    env: Object.fromEntries(
+      Object.entries(process.env).filter(([k]) => !/^LEAF_/i.test(k)),
+    ),
+    channel:
+      process.env.BROWSER_CHANNEL ||
+      (process.platform === "win32" ? "msedge" : undefined),
+  }),
+);
+
 function finish(res, code, type, data) {
   res.writeHead(code, {
     "Content-Type": type,
@@ -42,6 +56,25 @@ const server = http.createServer(async (req, res) => {
   const pathname = req.url.split("?")[0];
   if (!pathname.startsWith(base)) return reject();
   const name = pathname.slice(base.length) || "index.html";
+  if (name.startsWith("product-index/")) {
+    const id = name.slice("product-index/".length);
+    if (
+      !pages.has(id) ||
+      req.headers["x-local-leaf"] !== "catalog" ||
+      req.headers["sec-fetch-site"] !== "same-origin"
+    )
+      return reject(403);
+    try {
+      return finish(
+        res,
+        200,
+        types[".json"],
+        JSON.stringify(await readIndex(id)),
+      );
+    } catch {
+      return reject(503);
+    }
+  }
   if (name === "coverage.json") {
     const chains = {};
     for (const chain of ["trulieve", "curaleaf", "rise", "ayr"]) {
@@ -78,7 +111,9 @@ const server = http.createServer(async (req, res) => {
           .length >= 2
       )
         return reject(503);
-      const task = (operator ? feeds.read(id) : readStore(browser, id))
+      const task = (
+        operator ? feeds.read(id) : browser.get().then((b) => readStore(b, id))
+      )
         .then((result) => {
           if (operator)
             status.set(id, {
@@ -125,7 +160,7 @@ const server = http.createServer(async (req, res) => {
         .toString()
         .replace(
           "</head>",
-          '<meta name="leaf-direct" content="' +
+          '<meta name="leaf-index" content="1"><meta name="leaf-direct" content="' +
             Object.keys(stores).join(",") +
             '"><meta name="leaf-operator" content="' +
             feeds.ids.join(",") +
@@ -141,29 +176,16 @@ const server = http.createServer(async (req, res) => {
     return reject();
   }
 });
-(async () => {
-  browser = await chromium.launch({
-    env: Object.fromEntries(
-      Object.entries(process.env).filter(([k]) => !/^LEAF_/i.test(k)),
-    ),
-    channel:
-      process.env.BROWSER_CHANNEL ||
-      (process.platform === "win32" ? "msedge" : undefined),
-  });
-  server.on("error", async (e) => {
-    console.error(e.message);
-    await browser.close();
-    process.exitCode = 1;
-  });
-  server.listen(port, "127.0.0.1", () =>
-    console.log("Local Leaf is ready at http://" + host + base),
-  );
-  for (const event of ["SIGTERM", "SIGINT"])
-    process.once(event, async () => {
-      server.close();
-      await browser.close();
-    });
-})().catch((e) => {
+server.on("error", async (e) => {
   console.error(e.message);
+  await browser.close();
   process.exitCode = 1;
 });
+server.listen(port, "127.0.0.1", () =>
+  console.log("Local Leaf is ready at http://" + host + base),
+);
+for (const event of ["SIGTERM", "SIGINT"])
+  process.once(event, async () => {
+    server.close();
+    await browser.close();
+  });

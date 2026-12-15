@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import productIndex from "./product-index.cjs";
 import { format } from "prettier";
 import { transformSync } from "esbuild";
 const read = (p) => fs.readFileSync(p, "utf8");
@@ -134,7 +135,7 @@ patch(
  <button aria-pressed={mode==="bundles"} onClick={()=>setMode("bundles")}>Bundles</button>
  <button aria-pressed={mode==="flyers"} onClick={()=>setMode("flyers")}>Flyers</button>
  <button onClick={()=>Ot("stores")}>Stores {stores.length||""}</button></div>,
- T==="stores"&&<Directory stores={stores} query={storeSearch} setQuery={setStoreSearch} radius={s.radius} onChange={uu} check={s.requestStore} selected={s.selected} done={s.feed.done} open={pl} saved={Ne} toggle={Oa} ready={!!directory||!!r}/>,
+ T==="stores"&&<Directory stores={stores} query={storeSearch} setQuery={setStoreSearch} radius={s.radius} onChange={uu} check={s.requestStore} pending={s.feed.pending} selected={s.selected} done={s.feed.done} open={pl} saved={Ne} toggle={Oa} ready={!!directory||!!r}/>,
  T==="browse"&&mode==="flyers"&&<Flyers data={s.flyers} catalog={s}/>,
  T==="browse"&&mode==="bundles"&&<Bundles catalog={s} key={s.locationName+s.radius+N.dispensaryId} records={localRows} radius={s.radius} onChange={uu} storeId={N.dispensaryId} loading={m} save={plan=>{setPlans(prev=>[...prev,plan]);ee("Bundle added to cart")}}/>,
  T==="cart"&&(q.length>0||plans.length>0)&&<Trip catalog={s} records={productMap} items={q} plans={plans} update={setPlans} quantity={Aa} clear={vl} removeMissing={Nt} change={()=>Te(true)} view={mi}/>,
@@ -425,7 +426,7 @@ patch(
 
 patch(
   '"Check the menu date. Confirm prices and availability with the store."',
-  'N.partial?<span>Partial listing from <a href={R.source_url} target="_blank" rel="noreferrer">PotBot ↗</a>. The source does not confirm the price update time. Check size, price and stock with the store.</span>:N.currentMenu?"Store menu checked on this device. Confirm price and stock before travelling.":"Archived September 19, 2026. The price and availability may have changed."',
+  'N.partial?<span>Partial listing from <a href={R.source_url} target="_blank" rel="noreferrer">PotBot ↗</a>. The source does not confirm the price update time. Check size, price and stock with the store. <RetailerLink store={N}/></span>:N.currentMenu?"Store menu checked on this device. Confirm price and stock before travelling.":"Archived September 19, 2026. The price and availability may have changed."',
 );
 patch(
   '              " Updated ",',
@@ -496,7 +497,7 @@ patch(
 );
 patch(
   '"No listings match the current search and filters."',
-  's.feed.pending?"Results will appear as menus arrive.":s.remaining?"Check more menus above or narrow your search.":"Try a shorter name, clear filters or increase your radius."',
+  's.feed.pending?"Results will appear as menus arrive.":<>{s.remaining?"More menus are available above. ":"Some stores only share part of their menu. "}<button className="storeLookup" onClick={()=>{const store=stores.find(d=>d.id===N.dispensaryId),brand=A.match(/\\b(curaleaf|rise|ayr|trulieve|growhealthy)\\b/i)?.[0];Ot("stores");setStoreSearch(store?.name||brand||"")}}>Check nearby store menus</button></>',
 );
 app = app.replaceAll(
   "hl(O.refreshed_at, y)",
@@ -520,7 +521,13 @@ patch(
   "p({...next,dispensaryId:next.dispensaryId&&r?.dispensaries.some(x=>x.id===next.dispensaryId&&x.distance<=next.radiusMiles)?next.dispensaryId:null});s.setRadius(next.radiusMiles)",
 );
 const code =
+  "const storeLinks=" +
+  read("upgrade/store-links.json") +
+  ";\nconst linkedCatalog=(" +
+  productIndex.toString() +
+  ")(storeLinks,menuDeadline);\n" +
   [
+    "upgrade/product-links.jsx",
     "upgrade/providers.jsx",
     "upgrade/locations.jsx",
     "upgrade/listings.jsx",

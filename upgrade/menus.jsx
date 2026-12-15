@@ -23,11 +23,13 @@ const formatClock = (time) =>
   new Date(time).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 const whenChecked = (d) =>
   d?.currentMenu
-    ? (d.catalogCount
-        ? d.catalogCount + " products · Full menu checked "
-        : d.partial
-          ? "PotBot · Partial menu checked "
-          : "Checked ") + formatClock(d.last_refreshed)
+    ? d.rechecking
+      ? "Rechecking · Last checked " + formatClock(d.last_refreshed)
+      : (d.catalogCount
+          ? d.catalogCount + " products · Full menu checked "
+          : d.partial
+            ? "PotBot · Partial menu checked "
+            : "Checked ") + formatClock(d.last_refreshed)
     : "Archive · Sep 19";
 const menuCategories = {
   "Premium Flower": "Flower",
@@ -46,6 +48,26 @@ const menuCategories = {
   Oral: "Oral",
 };
 
+// Older mobile browsers support AbortController but lack AbortSignal.any.
+function menuDeadline(ms, parent) {
+  if (
+    typeof AbortSignal.timeout === "function" &&
+    (!parent || typeof AbortSignal.any === "function")
+  ) {
+    const timer = AbortSignal.timeout(ms);
+    return parent ? AbortSignal.any([parent, timer]) : timer;
+  }
+  if (parent?.aborted) return parent;
+  const controller = new AbortController();
+  const timer = setTimeout(cancel, ms);
+  function cancel() {
+    clearTimeout(timer);
+    parent?.removeEventListener("abort", cancel);
+    controller.abort();
+  }
+  parent?.addEventListener("abort", cancel, { once: true });
+  return controller.signal;
+}
 const localMenus = new Set(
   typeof document !== "undefined" && location.hostname === "127.0.0.1"
     ? (document.querySelector('meta[name="leaf-direct"]')?.content || "").split(
@@ -68,7 +90,7 @@ async function fullStoreMenu(store, signal) {
       cache: "no-store",
       credentials: "omit",
       headers: { "X-Local-Leaf": "catalog" },
-      signal: AbortSignal.any([signal, AbortSignal.timeout(55000)]),
+      signal: menuDeadline(55000, signal),
     },
   );
   if (!response.ok) throw Error("Menu HTTP " + response.status);
@@ -155,6 +177,29 @@ const sweedHosts = {
   fluent: "shop.getfluent.com/_api",
   gold: "web-ui-prime.sweedpos.com/_api/proxy",
 };
+// Respect a supplier's Retry-After across refreshes and store changes.
+// A partial fallback has its own limit, independent of the direct reader.
+const retryTimes = new Map();
+async function supplierFetch(provider, url, options) {
+  if ((retryTimes.get(provider) || 0) > Date.now())
+    throw Error("Menu HTTP 429");
+  const response = await fetch(url, options);
+  if (response.status === 429) {
+    const value = response.headers.get("Retry-After");
+    const time =
+      value && /^\d+$/.test(value)
+        ? Date.now() + Number(value) * 1000
+        : Date.parse(value);
+    retryTimes.set(
+      provider,
+      Math.max(
+        retryTimes.get(provider) || 0,
+        Number.isFinite(time) && time > Date.now() ? time : Date.now() + 60000,
+      ),
+    );
+  }
+  return response;
+}
 async function loadMenu(store, signal) {
   const [provider, code, url] = menuSource(store.id);
   if (provider === "grow" || provider === "operator") {
@@ -197,11 +242,11 @@ async function dovetailMenu(store, signal, provider, code) {
       repository: "dutchie_plus",
       dovetail: 1,
     });
-    const res = await fetch(url, {
+    const res = await supplierFetch(provider, url, {
       cache: "no-store",
       credentials: "omit",
       referrerPolicy: "no-referrer",
-      signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+      signal: menuDeadline(15000, signal),
     });
     if (!res.ok) throw Error("Menu HTTP " + res.status);
     const data = await res.json();
@@ -211,7 +256,10 @@ async function dovetailMenu(store, signal, provider, code) {
       !Number.isInteger(data.total) ||
       !Number.isInteger(data.pages) ||
       data.pages > 25 ||
-      data.pages < 0
+      data.total < 0 ||
+      data.pages < 0 ||
+      (data.total > 0 && !data.results.length) ||
+      (page > 1 && (data.pages !== pages || data.total !== total))
     )
       throw Error("Invalid catalog");
     pages = data.pages;
@@ -300,15 +348,18 @@ async function sweedMenu(store, signal, provider, code) {
   const products = new Map(),
     promos = new Map();
   let pages = 1;
-  let received = 0;
+  let received = 0,
+    total,
+    pageSize;
   for (let page = 1; page <= pages; page++) {
     const controller = new AbortController();
     const cancel = () => controller.abort();
-    signal.throwIfAborted();
+    if (signal.aborted) throw Error("Menu cancelled");
     signal.addEventListener("abort", cancel, { once: true });
     const timer = setTimeout(cancel, 12000);
     try {
-      const res = await fetch(
+      const res = await supplierFetch(
+        provider,
         "https://" + sweedHosts[provider] + "/Products/GetProductList",
         {
           method: "POST",
@@ -338,10 +389,15 @@ async function sweedMenu(store, signal, provider, code) {
         !Array.isArray(data.list) ||
         data.page !== page ||
         !Number.isInteger(data.total) ||
-        !(data.pageSize > 0) ||
+        data.total < 0 ||
+        !Number.isInteger(data.pageSize) ||
+        data.pageSize <= 0 ||
+        (page > 1 && (total !== data.total || pageSize !== data.pageSize)) ||
         !Array.isArray(data.promos)
       )
         throw Error("Invalid menu");
+      total = data.total;
+      pageSize = data.pageSize;
       pages = Math.ceil(data.total / data.pageSize);
       received += data.list.length;
       if (page >= pages && received !== data.total)
@@ -358,7 +414,11 @@ async function sweedMenu(store, signal, provider, code) {
           (!promo.startDate || Date.parse(promo.startDate) <= Date.now())
         )
           promos.set(promo.id, promo);
-      for (const item of data.list) products.set(item.id, item);
+      for (const item of data.list) {
+        if (item.id == null || products.has(item.id))
+          throw Error("Incomplete menu: duplicate product");
+        products.set(item.id, item);
+      }
     } finally {
       clearTimeout(timer);
       signal.removeEventListener("abort", cancel);
@@ -370,9 +430,14 @@ function normalizeMenu(store, items, promos) {
   const at = new Date().toISOString(),
     products = [],
     deals = [],
-    eligible = new Map();
+    eligible = new Map(),
+    seenVariants = new Set();
   const lab = (test) =>
-    test?.unitAbbr === "%" && Number.isFinite(test.value?.[0])
+    test?.unitAbbr === "%" &&
+    test.value?.length === 1 &&
+    Number.isFinite(test.value[0]) &&
+    test.value[0] >= 0 &&
+    test.value[0] <= 100
       ? test.value[0]
       : null;
   for (const item of items.values()) {
@@ -389,10 +454,21 @@ function normalizeMenu(store, items, promos) {
         continue;
       const id =
         (goldStores[store.id] ? "gf-" : "live-") + store.id + "-" + v.id;
+      if (seenVariants.has(id)) throw Error("Ambiguous option ID");
+      seenVariants.add(id);
       const price =
-        v.promoPrice > 0 && v.promoPrice < v.price ? v.promoPrice : v.price;
+        Number.isFinite(v.promoPrice) &&
+        v.promoPrice > 0 &&
+        v.promoPrice < v.price
+          ? v.promoPrice
+          : v.price;
       const pct = Math.round(100 * (1 - price / v.price));
-      const grams = v.unitSize?.unitAbbr === "G" ? v.unitSize.value : null;
+      const grams =
+        v.unitSize?.unitAbbr === "G" &&
+        Number.isFinite(v.unitSize.value) &&
+        v.unitSize.value > 0
+          ? v.unitSize.value
+          : null;
       const promoIds = (v.promos || [])
         .filter((p) => p.isActiveBySchedule !== false && promos.has(p.id))
         .map((p) => p.id);
@@ -486,6 +562,7 @@ function useMenus(base, cart, plans) {
   B.useEffect(() => expand(100), [base.radius, base.locationName]);
   const [requests, request] = B.useState([]);
   const cache = B.useRef({ cycle: -1, menus: {} });
+  const [retry, retryStore] = B.useState(null);
   const { ids, remaining } = B.useMemo(() => {
     const local = [],
       extra = [];
@@ -559,8 +636,25 @@ function useMenus(base, cart, plans) {
       queue = [],
       done = new Set();
     const previous = cache.current.cycle === cycle ? cache.current.menus : {};
+    // While prices are being rechecked, avoid swapping product details for
+    // archive rows. Never retain the previous price when a new read fails.
+    const rechecking = new Map();
+    const target =
+      retry &&
+      retry !== cache.current.retry &&
+      retry.ids === ids &&
+      retry.cycle === cycle
+        ? retry.id
+        : null;
+    let failed = 0;
     for (const id of ids.split("|")) {
       const prior = previous[id];
+      if (target && target !== id) {
+        if (prior) menus[id] = prior;
+        else failed++;
+        done.add(id);
+        continue;
+      }
       if (
         prior &&
         Date.now() - Date.parse(prior.at) <
@@ -568,31 +662,39 @@ function useMenus(base, cart, plans) {
       ) {
         menus[id] = prior;
         done.add(id);
-      } else queue.push(id);
+      } else {
+        const last = cache.current.menus[id];
+        if (
+          last &&
+          Date.now() - Date.parse(last.at) <
+            (last.catalogCount ? 120000 : 15 * 60000)
+        )
+          rechecking.set(id, last);
+        queue.push(id);
+      }
     }
-    cache.current = { cycle, menus };
+    cache.current = { cycle, menus, retry };
     const priority = new Set([
       ...requests,
       ...plans.map((p) => p.storeId),
       ...cart.map((p) => p.storeId),
     ]);
     queue.sort((a, b) => Number(priority.has(b)) - Number(priority.has(a)));
-    const limited = new Set(),
-      active = new Map();
+    const active = new Map();
 
-    let failed = 0,
-      timer;
+    let timer;
     const publish = (pending) => {
       timer = null;
       if (!controller.signal.aborted)
         set({
           ids,
           cycle,
-          menus: { ...menus },
+          menus: { ...Object.fromEntries(rechecking), ...menus },
+          rechecking: new Set(rechecking.keys()),
           done: new Set(done),
           pending,
           failed,
-          checked: Date.now(),
+          checked: target ? state.checked : Date.now(),
         });
     };
     publish(true);
@@ -604,19 +706,15 @@ function useMenus(base, cart, plans) {
         if (index < 0) return;
         const [id] = queue.splice(index, 1),
           provider = menuSource(id)[0];
-        if (limited.has(provider)) {
-          failed++;
-          done.add(id);
-          continue;
-        }
+
         active.set(provider, (active.get(provider) || 0) + 1);
         try {
           const batch = await loadMenu(stores.get(id), controller.signal);
           if (!controller.signal.aborted) menus[id] = batch;
-        } catch (error) {
+        } catch {
           failed++;
-          if (error.message === "Menu HTTP 429") limited.add(provider);
         } finally {
+          rechecking.delete(id);
           done.add(id);
           active.set(provider, active.get(provider) - 1);
         }
@@ -635,7 +733,7 @@ function useMenus(base, cart, plans) {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [ids, cycle]);
+  }, [ids, cycle, retry]);
   const snapshot = B.useMemo(() => {
     if (!base.snapshot) return null;
     const batches = Object.values(state.menus);
@@ -648,6 +746,7 @@ function useMenus(base, cart, plans) {
           ? {
               ...d,
               currentMenu: true,
+              rechecking: state.rechecking?.has(d.id),
               partial: batch.partial,
               catalogCount: batch.catalogCount,
               announcements: batch.announcements,
@@ -695,8 +794,16 @@ function useMenus(base, cart, plans) {
     available: !!ids,
     remaining,
     loadMore: () => expand((n) => n + 50),
-    requestStore: (id) =>
-      request((prev) => (prev.includes(id) ? prev : [id, ...prev])),
+    requestStore: (id) => {
+      if (
+        !state.pending &&
+        state.cycle === cycle &&
+        state.ids === ids &&
+        state.done?.has(id)
+      ) {
+        retryStore({ id, ids, cycle });
+      } else request((prev) => (prev.includes(id) ? prev : [id, ...prev]));
+    },
     selected: new Set(ids.split("|")),
   };
 }
@@ -704,7 +811,7 @@ function FeedStatus({ catalog, only, toggle }) {
   const { pending, failed, menus, checked } = catalog.feed;
   const checkedStores =
     catalog.snapshot?.dispensaries.filter(
-      (d) => d.distance <= catalog.radius && menus[d.id],
+      (d) => d.distance <= catalog.radius && menus[d.id] && !d.rechecking,
     ) || [];
   const count = checkedStores.length,
     partial = checkedStores.filter((d) => d.partial).length;

@@ -202,3 +202,35 @@ items and inconsistent prices. The counts are checked against the supplier's
 declaration. They cannot establish that the supplier reported every item.
 When a direct read fails, the app tries the labeled partial listing where
 available. Run `node upgrade/check-operator.cjs` for synthetic tests.
+
+## Official store links and price checks
+
+The Stores tab links to the retailer separately from the source of each reported price.
+For Curaleaf, choose **Search Curaleaf product links** on a store card.
+The browser or local helper reads only that location's public sitemap, on
+request. Search labels come from URL slugs, so punctuation, size and spelling
+can differ from the product page. The index cannot confirm stock, deal dates,
+bundle eligibility or prices. It never supplies cart items or price estimates.
+Links open the retailer's own site, including its normal verification steps.
+
+The directory uses [Curaleaf's public store index](https://curaleaf.com/dispensaries-sitemap.xml),
+[Trulieve's published store pages](https://www.trulieve.com/dispensaries/florida),
+[RISE Florida](https://risecannabis.com/dispensaries/florida/) and
+[AYR Florida](https://ayrdispensaries.com/dispensaries/florida). On December 14,
+2026, [RISE Spring Hill](https://risecannabis.com/dispensaries/florida/spring-hill/)
+was listed as coming soon. Recheck that notice when updating store mappings.
+The product index reader accepts only the selected store's known category
+paths, discards promotional URLs and deduplicates IDs. Results stay in memory
+for five minutes. No retailer user sessions or checkout data are read.
+
+After a menu fails, **Retry this menu** checks just that store once the current
+refresh completes. A provider rate limit can delay the retry. During a recheck,
+recent listings may remain visible with their earlier check time. The cart
+waits for the new price before updating totals. A failed check drops the old
+result and the app distinguishes partial listings from the September archive.
+The local helper starts its browser on demand and can start another one if
+the browser disconnects.
+
+Run `node upgrade/check-links.cjs` for the offline link, cache, browser recovery
+and timeout tests. The existing menu and quality checks also cover throttling,
+targeted retry, failed refreshes and store lookup from an empty search.

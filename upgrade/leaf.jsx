@@ -15,7 +15,7 @@ const matches = (s, q) =>
     .every((t) => fold(s).includes(fold(t)));
 function readDirectory() {
   return fetch("/local-leaf/data/locations.json", {
-    signal: AbortSignal.timeout(15000),
+    signal: menuDeadline(15000),
   })
     .then(async (r) => {
       if (!r.ok) throw Error("Directory unavailable");
@@ -44,7 +44,7 @@ async function menuData(slug) {
   if (slug === "florida" && typeof DecompressionStream === "function") {
     try {
       const file = await fetch("/local-leaf/data/menus.bin", {
-        signal: AbortSignal.timeout(15000),
+        signal: menuDeadline(15000),
       });
       if (file.ok)
         return await new Response(
@@ -55,7 +55,7 @@ async function menuData(slug) {
     }
   }
   const file = await fetch("/local-leaf/data/" + slug + ".json", {
-    signal: AbortSignal.timeout(15000),
+    signal: menuDeadline(15000),
   });
   if (!file.ok) throw Error("Catalog unavailable");
   return file.json();
@@ -127,12 +127,14 @@ function Directory({
   onChange,
   open,
   check,
+  pending,
   selected,
   done,
   saved,
   toggle,
   ready,
 }) {
+  const [indexStore, showIndex] = B.useState(null);
   const results = stores.filter((d) =>
     matches([d.name, d.city, d.address, d.alias].join(" "), query),
   );
@@ -167,6 +169,9 @@ function Directory({
           )}
         </p>
       )}
+      {indexStore && (
+        <ProductIndex store={indexStore} close={() => showIndex(null)} />
+      )}
       <div className="leafGrid">
         {results.map((d) => (
           <article key={d.id} className="placeCard" data-store={d.id}>
@@ -196,6 +201,12 @@ function Directory({
                     : "No current menu"}
             </small>
             {d.alias && <small>{d.alias}</small>}
+            {d.id === "fl-0" && (
+              <small>
+                RISE listed this store as coming soon on Dec 14. Check before
+                visiting.
+              </small>
+            )}
             <p>
               {addressLabel(d)}
               {d.archived ? " · Archived location" : ""}
@@ -211,6 +222,7 @@ function Directory({
               )}
               <a
                 href={
+                  retailerUrl(d) ||
                   d.menu_url ||
                   "https://www.google.com/maps/search/?api=1&query=" +
                     encodeURIComponent(d.address + ", " + d.city + ", FL")
@@ -218,9 +230,28 @@ function Directory({
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                {d.menu_url ? "Menu" : "Map"} ↗
+                {retailerUrl(d)
+                  ? storeLinkLabel(d)
+                  : d.menu_url
+                    ? "Menu"
+                    : "Map"}{" "}
+                ↗
               </a>
             </div>
+            {!!menuSource(d.id) &&
+              selected.has(d.id) &&
+              done?.has(d.id) &&
+              !d.currentMenu &&
+              !pending && (
+                <button className="retryMenu" onClick={() => check(d.id)}>
+                  Retry this menu
+                </button>
+              )}
+            {productIndexEnabled(d) && (
+              <button className="indexOpen" onClick={() => showIndex(d)}>
+                Search Curaleaf product links →
+              </button>
+            )}
           </article>
         ))}
       </div>
@@ -891,7 +922,8 @@ function Trip({
             <strong>{money(cost)}</strong>
           </div>
           <p>
-            {addressLabel(store)} · {whenChecked(store)}
+            {addressLabel(store)} · {whenChecked(store)}{" "}
+            <RetailerLink store={store} />
           </p>
           <div className="leafRow">
             <small>

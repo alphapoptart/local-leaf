@@ -161,11 +161,11 @@ function listingPage(store, html, url) {
   return { at, products, deals, offers: [], announcements, partial: true };
 }
 async function publicListings(store, signal, url) {
-  const res = await fetch(url, {
+  const res = await supplierFetch("potbot", url, {
     cache: "no-store",
     credentials: "omit",
     referrerPolicy: "no-referrer",
-    signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+    signal: menuDeadline(15000, signal),
   });
   if (!res.ok) throw Error("Menu HTTP " + res.status);
   return listingPage(store, await res.text(), url);

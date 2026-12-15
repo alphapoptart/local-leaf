@@ -1483,3 +1483,108 @@ body {
 .app-shell .category-grid .latest-category {
   order: 0;
 }
+
+/* Searchable first-party product links */
+.placeCard .indexOpen, .indexSheet button {
+  color: #435039;
+  background: #edf0e5;
+  border: 1px solid #d9decb;
+  border-radius: 12px;
+  padding: 10px 14px;
+  min-height: 44px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.placeCard .indexOpen {
+  width: 100%;
+  margin-top: 10px;
+  font-size: 14px;
+}
+.indexSheet {
+  width: min(570px, calc(100vw - 24px));
+  max-width: none;
+  max-height: 90vh;
+  max-height: 90dvh;
+  padding: 0;
+  margin: auto;
+  border: 1px solid #dfded2;
+  border-radius: 22px;
+  color: #2c3227;
+  background: #fffef8;
+  font-family: inherit;
+  font-size: 15px;
+  line-height: 1.45;
+  box-shadow: 0 12px 70px #292d2150;
+  overscroll-behavior: contain;
+}
+.indexSheet::backdrop { background: #22261b85; }
+.indexBody { padding: 20px; }
+.indexHead, .indexItems a, .indexTools {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  align-items: center;
+}
+.indexHead h2 { margin: 3px 0; font-size: 21px; line-height: 1.2; }
+.indexHead button { flex: 0 0 44px; padding: 0; font-size: 23px; }
+.indexBody p { margin: 12px 0 6px; color: #56594f; }
+.indexSheet a, .tripStop p a { color: #445539; font-weight: 600; }
+.indexTools { margin: 16px 0 8px; }
+.indexTools input, .indexTools select {
+  flex: 1 1 55%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 9px;
+  font-size: 16px;
+  border: 1px solid #bcbfaf;
+  border-radius: 10px;
+  background: #fff;
+  color: inherit;
+}
+.indexTools select { flex-basis: 40%; }
+.indexItems {
+  margin-top: 8px;
+  max-height: 42vh;
+  max-height: 42dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.indexItems a {
+  padding: 11px 6px 11px 0;
+  border-top: 1px solid #e2e3d8;
+  text-transform: capitalize;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+.indexItems a:hover { background: #f4f4ee; }
+.indexSheet small { color: #60694e; display: block; font-size: 13px; }
+.indexItems button { width: 100%; margin-top: 10px; }
+@media (max-width: 475px) {
+  .indexBody { padding: 14px; }
+  .indexTools { display: grid; gap: 6px; grid-template-columns: minmax(0, 1fr); }
+  .indexItems { max-height: 36dvh; }
+}
+
+.placeCard .retryMenu {
+  min-height: 44px;
+  margin-top: 8px;
+  border: 1px solid #d7d9cf;
+  border-radius: 12px;
+  font-weight: 600;
+  color: #4c573f;
+  background: transparent;
+}
+.placeCard .retryMenu:hover,
+.placeCard .indexOpen:hover { background: #e4e9d8; }
+
+.empty-state .storeLookup {
+  padding: 5px 2px;
+  border: 0;
+  background: transparent;
+  color: #465935;
+  font: inherit;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

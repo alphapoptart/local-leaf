@@ -17,7 +17,7 @@ let response, request;
 const { loadMenu, menuSource, insideHours, listedGrams } = compile(
   async (url, opts) => {
     request = { url: new URL(url), opts };
-    return Response.json(response);
+    return response instanceof Response ? response : Response.json(response);
   },
   identity,
   identity,
@@ -129,12 +129,41 @@ async function check(provider) {
   assert.equal(m.deals[0].current_price, 18);
   assert.equal(m.offers[0].total, 30);
   assert.deepEqual(m.offers[0].ids, [m.products[0].id]);
+  if (response.list) {
+    const saved = response,
+      original = response.list[0];
+    response = { ...saved, total: 2, list: [original, original] };
+    await assert.rejects(readMenu, /duplicate product/);
+    response = {
+      ...saved,
+      list: [
+        { ...original, variants: [original.variants[0], original.variants[0]] },
+      ],
+    };
+    await assert.rejects(readMenu, /Ambiguous option/);
+    response = saved;
+  }
   response.total++;
   await assert.rejects(readMenu, /Incomplete/);
 }
 (async () => {
   for (const k of ["muv", "fluent", "gold", "jungle", "cookies"])
     await check(k);
+  const limitedStore = stores.find((x) => menuSource(x.id)[0] === "gold");
+  response = new Response("", {
+    status: 429,
+    headers: { "Retry-After": "90" },
+  });
+  await assert.rejects(
+    loadMenu(limitedStore, new AbortController().signal),
+    /429/,
+  );
+  request = null;
+  await assert.rejects(
+    loadMenu(limitedStore, new AbortController().signal),
+    /429/,
+  );
+  assert.equal(request, null);
   console.log(
     "Passed store mappings, prices, eligibility, duplicates and incomplete feeds",
   );
