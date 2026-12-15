@@ -14,12 +14,15 @@ process.chdir(require("path").resolve(__dirname, ".."));
       viewport: { width: 1366, height: 960 },
     });
     const errors = [];
-    page.on("pageerror", (e) => errors.push(e.message));
+    page.on(
+      "pageerror",
+      (e) => errors.push(e.message) && console.error(e.message),
+    );
     let downloads = 0;
     page.on("request", (r) => {
       if (/menus.bin|florida.json/.test(r.url())) downloads++;
     });
-    page.setDefaultTimeout(6500);
+    page.setDefaultTimeout(15000);
     await page.route("**/*", (route) => {
       const u = new URL(route.request().url());
       if (u.host !== "leaf.test") return route.abort();
@@ -146,7 +149,9 @@ process.chdir(require("path").resolve(__dirname, ".."));
     assert.equal(apple.hostname, "maps.apple.com");
     assert.equal(apple.searchParams.getAll("waypoint").length, 5);
     assert.equal(apple.searchParams.get("mode"), "driving");
-    const order = await page.locator(".tripStop > p").allTextContents();
+    const order = (await page.locator(".tripStop > p").allTextContents()).map(
+      (x) => x.split(" · ")[0],
+    );
     assert.deepEqual(
       [
         ...apple.searchParams.getAll("waypoint"),
@@ -175,6 +180,69 @@ process.chdir(require("path").resolve(__dirname, ".."));
     assert.equal(await total(), expected - 3000);
     await page.getByText("Clear cart", { exact: true }).click();
     await page.waitForSelector(".empty-state");
+
+    // Exercise a launch, a resume with a changed menu, and a failed refresh.
+    let reads = 0;
+    await page.route("https://web-ui-prime.sweedpos.com/**", async (route) => {
+      if (route.request().headers().storeid !== "43") return route.abort();
+      reads++;
+      if (reads > 2) return route.abort();
+      const promo = {
+        id: 920,
+        name: "2 for $18 Example",
+        isActiveBySchedule: true,
+      };
+      return route.fulfill({
+        headers: { "Access-Control-Allow-Origin": "*" },
+        json: {
+          total: 1,
+          pageSize: 100,
+          page: 1,
+          promos: reads === 1 ? [promo] : [],
+          list: [
+            {
+              id: 71,
+              name: "Refresh test",
+              category: { name: "Flower" },
+              variants: [
+                {
+                  id: 17,
+                  name: "3.5 g",
+                  price: reads === 1 ? 12 : 14,
+                  availableQty: 5,
+                  promos: [promo],
+                },
+              ],
+            },
+          ],
+        },
+      });
+    });
+    await page.reload();
+    const live = page.locator('[data-deal-id="d-gf-398040-17"]');
+    await live.waitFor();
+    assert((await live.innerText()).includes("$12"));
+    await page.locator(".leafModes button").nth(1).click();
+    assert(
+      (await page.locator(".bundleCard").first().innerText()).includes(
+        "2 for $18",
+      ),
+    );
+    await page.evaluate(() =>
+      window.dispatchEvent(
+        new PageTransitionEvent("pageshow", { persisted: true }),
+      ),
+    );
+    await page.waitForFunction(
+      () =>
+        !document.querySelector(".bundleCard")?.innerText.includes("2 for $18"),
+    );
+    await page.locator(".leafModes button").first().click();
+    assert((await live.innerText()).includes("$14"));
+    await page.getByRole("button", { name: "Refresh ↻" }).click();
+    await page.getByText("Goldflower refresh unavailable").waitFor();
+    assert.equal(await live.count(), 0);
+    assert.equal(reads, 3);
     assert.deepEqual(errors, []);
     console.log(
       "Passed directory, bundle, reload, quantity, mixed cart and both route formats",

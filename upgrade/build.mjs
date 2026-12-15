@@ -33,7 +33,7 @@ patch("}, [r, p]);\n  B.useEffect(", "}, [r]);\n  B.useEffect(");
 patch("const G = await S0(r, p);", "const G = await S0(r);");
 patch(
   "[N, p] = B.useState({ ...xt }),",
-  "[N, p] = B.useState({ ...xt,radiusMiles:s.radius }),",
+  "[N, p] = B.useState({ ...xt,radiusMiles:baseCatalog.radius }),",
 );
 patch(
   "qe = B.useMemo(() => tb(r), [r]),",
@@ -111,26 +111,31 @@ patch(
 patch('" Live "', '" Sep 19, 2026 "');
 patch(
   "children: Ic",
-  'children:T==="browse"&&mode==="bundles"?"Bundle deals":Ic',
+  'children:T==="browse"&&mode==="flyers"?"Statewide flyers":T==="browse"&&mode==="bundles"?"Bundle deals":Ic',
 );
 patch(
   "children: yi",
-  'children:T==="stores"?"Every listed location in your radius, including stores without prices.":yi',
+  'children:T==="browse"&&mode==="flyers"?"Promotions from across Florida.":T==="stores"?"Every listed location in your radius, including stores without prices.":yi',
 );
 patch(
   '                  (T === "browse" || T === "stores") &&\n                    i.jsx("button", {',
   '                  T==="browse" &&\n                    i.jsx("button", {',
 );
-app = app.replaceAll("s.refresh();", "catalogRequest=null;s.refresh();");
+app = app.replaceAll(
+  "s.refresh();",
+  "s.error?(catalogRequest=null,baseCatalog.refresh()):s.refresh();",
+);
 patch(
   '              (T === "browse" || T === "stores") &&\n                i.jsxs(i.Fragment, {',
   `
  T==="browse"&&<div className="leafModes">
  <button aria-pressed={allProducts} onClick={()=>setMode("products")}>Products</button>
- <button aria-pressed={!allProducts} onClick={()=>setMode("bundles")}>Bundle deals</button>
- <button onClick={()=>Ot("stores")}>Dispensaries {stores.length||""}</button></div>,
+ <button aria-pressed={mode==="bundles"} onClick={()=>setMode("bundles")}>Bundles</button>
+ <button aria-pressed={mode==="flyers"} onClick={()=>setMode("flyers")}>Flyers</button>
+ <button onClick={()=>Ot("stores")}>Stores {stores.length||""}</button></div>,
  T==="stores"&&<Directory stores={stores} query={storeSearch} setQuery={setStoreSearch} radius={s.radius} onChange={uu} open={pl} saved={Ne} toggle={Oa} ready={!!directory||!!r}/>,
- T==="browse"&&!allProducts&&<Bundles key={s.locationName+s.radius+N.dispensaryId} records={localRows} radius={s.radius} onChange={uu} storeId={N.dispensaryId} loading={m} save={plan=>{setPlans(prev=>[...prev,plan]);ee("Bundle added to cart")}}/>,
+ T==="browse"&&mode==="flyers"&&<Flyers data={s.flyers}/>,
+ T==="browse"&&mode==="bundles"&&<Bundles key={s.locationName+s.radius+N.dispensaryId} records={localRows} radius={s.radius} onChange={uu} storeId={N.dispensaryId} loading={m} save={plan=>{setPlans(prev=>[...prev,plan]);ee("Bundle added to cart")}}/>,
  T==="cart"&&(q.length>0||plans.length>0)&&<Trip catalog={s} records={productMap} items={q} plans={plans} update={setPlans} quantity={Aa} clear={vl} removeMissing={Nt} change={()=>Te(true)} view={mi}/>,
  allProducts&&i.jsxs(i.Fragment, {`,
 );
@@ -213,7 +218,149 @@ patch(
   "cbd_percent: re(s.cbd_percent) || null",
   "cbd_percent: re(s.cbd_percent)",
 );
-const code = read("upgrade/leaf.jsx") + "\n" + app;
+
+patch(
+  "const s = lb(),\n    { snapshot: r, loading: m, now: o } = s,",
+  "const baseCatalog=lb(),",
+);
+
+patch(
+  "[mode,setMode]=B.useState('products'),",
+  `
+ s=useMenus(baseCatalog,q,plans),
+ {snapshot:r,loading:m,now:o}=s,
+ [freshOnly,setFreshOnly]=B.useState(false),
+ [mode,setMode]=B.useState('products'),`,
+);
+patch("directory||r?.dispensaries||[]", "r?.dispensaries||directory||[]");
+patch(
+  "qe.filter(d=>d.dispensary.distance<=s.radius),[qe,s.radius]",
+  "qe.filter(d=>d.dispensary.distance<=s.radius&&(!freshOnly||d.dispensary.currentMenu)),[qe,s.radius,freshOnly]",
+);
+patch(
+  "qe.filter(\n          (d) =>\n            d.dispensary.distance <= N.radiusMiles",
+  "localRows.filter(\n          (d) =>\n            d.dispensary.distance <= N.radiusMiles",
+);
+patch(
+  "[qe, N.radiusMiles, N.inStockOnly, o]",
+  "[localRows, N.radiusMiles, N.inStockOnly, o]",
+);
+patch(
+  "Bt = B.useMemo(() => ip(pt, w), [pt, w])",
+  'Bt = B.useMemo(()=>{const groups=ip(pt,w);return w==="nearest"?groups.sort((a,b)=>Number(!!b[0].dispensary.currentMenu)-Number(!!a[0].dispensary.currentMenu)):groups},[pt,w])',
+);
+patch(
+  "function lu(s, r = new Date()) {",
+  "function lu(s, r = new Date()) {if(s.raw_source_values?.live)r=new Date();",
+);
+patch(
+  '  const m = Date.parse(s);\n  if (!Number.isFinite(m)) return "unknown";',
+  '  const m = Date.parse(s);if(m< Date.parse("2026-09-20"))return "Sep 19, 2026";r=new Date();\n  if (!Number.isFinite(m)) return "unknown";',
+);
+patch(
+  'T==="browse"&&<div className="leafModes">',
+  '(T==="browse"||T==="stores")&&<FeedStatus catalog={s} only={freshOnly} toggle={T==="browse"&&mode!=="flyers"?setFreshOnly:null}/>, T==="browse"&&<div className="leafModes">',
+);
+patch('O ? "Running now" : "Not current"', '"Archived offer"');
+app = app.replace(
+  "children: E0(A.inventory_status)",
+  'children: s.dispensary.currentMenu?E0(A.inventory_status):"Archived"',
+);
+patch(
+  "children: C0(O.expires_at, y)",
+  'children: O.raw_source_values?.promotions?.join(" · ") || (s.dispensary.currentMenu?"Checked "+formatClock(O.refreshed_at):"Sep 19, 2026")',
+);
+patch('children: "About this data"', 'children:"About prices"');
+patch(
+  'onClick: () => Ot("browse"),\n            "aria-label": "Local leaf home"',
+  'onClick: () => {setFreshOnly(false);Ot("browse")},\n            "aria-label": "Local leaf home"',
+);
+patch("function pl(d) {", "function pl(d) {setFreshOnly(false);");
+patch('className: "page-heading",', 'className:"page-heading view-"+T,');
+patch(
+  'i.jsx("h1", { children:T===',
+  '<span className="eyeline">{T==="browse"?"Florida  /  "+s.locationName:T==="stores"?"Store directory":T==="cart"?"Trip planner":"Local Leaf"}</span>, i.jsx("h1", { children:T===',
+);
+app = app
+  .replace(
+    "You're browsing archived local deals.",
+    "Goldflower updates on open. Other menus are archived.",
+  )
+  .replace(
+    "Archived listing from the dispensary's public menu. Prices and availability are set by the store and can change.",
+    "Check the menu date. Confirm prices and availability with the store.",
+  );
+
+app = app
+  .replace('" Sep 19, 2026 "', ' " About prices "')
+  .replace(
+    "Menu snapshot · Sep 19, 2026",
+    "Goldflower updates on open. Other menus are archived.",
+  )
+  .replace("Snapshot listings", "Menu listings")
+  .replace('N.liveOnly ? "snapshot" : "total"', 'N.liveOnly ? "menu" : "total"')
+  .replace(
+    "A fixed snapshot of Florida menus, served as plain files with no server behind it. Your location, a quick pick and any Florida city all work exactly as they do live - only the prices are frozen, as of ",
+    "Goldflower prices refresh on open. The remaining menus are archived as of ",
+  )
+  .replace("Public menus within ", "Menus within ")
+  .replace(
+    "children: E0(A.inventory_status)",
+    'children:N.currentMenu?E0(A.inventory_status):"Archived"',
+  );
+
+app = app
+  .replace("Search products, brands, or strains", "Product, brand or strain")
+  .replace('children: "Live provider"', 'children:"Menu sources"')
+  .replace('"Weedmaps public menus"', '"Goldflower · Weedmaps archive"')
+  .replace('"Live public menu information · "', ' "Florida menus · "')
+  .replace('"Archived menu information · "', ' "Florida menus · "');
+
+app = app
+  .replace("A fixed snapshot of Florida menus", "Florida menus")
+  .replace(
+    "Deals come from archived public dispensary menus near the area you pick.",
+    "Goldflower menus update on launch. Other store prices are archived.",
+  )
+  .replace(
+    "coordinates only decide which stores and deals are shown.",
+    "Goldflower receives store IDs, not your GPS coordinates.",
+  )
+  .replace(
+    "The directory combines Florida OMMU records, store locations and archived menus. Bundle matches are estimates.",
+    "Goldflower marks eligible products. Other bundle matches use archived offer descriptions.",
+  )
+  .replace("Weedmaps public menus", "Goldflower and archived public menus");
+
+section(
+  '      i.jsxs("aside", {\n        className: "sidebar",',
+  '          i.jsxs("main", {\n            id: "main-content",',
+  'i.jsxs("div",{className:"workspace",children:[<ShopHeader catalog={s} view={T} mode={mode} go={d=>{setFreshOnly(false);Ot(d)}} select={setMode} location={()=>Te(true)} count={di}/>,',
+);
+section(
+  'T==="browse"&&<div className="leafModes">',
+  'T==="stores"&&<Directory',
+  "",
+);
+
+patch(
+  '              i.jsxs("div", {\n                className:"page-heading view-"+T,',
+  'allProducts&&!A&&!yl?<FeaturePhoto open={()=>setMode("bundles")}/>:i.jsxs("div", {className:"page-heading view-"+T,',
+);
+patch('children: "Jump to a dispensary"', 'children:"Choose store"');
+patch('"Listings near you"', '"Nearby products"');
+patch('children: "All deals"', 'children:"All products"');
+
+patch(
+  'd.length,\n                                              " listings"',
+  'Bt.find(group=>group[0]?.dispensary.id===U.id)?.length??d.length, " listings"',
+);
+const code =
+  ["upgrade/menus.jsx", "upgrade/shop.jsx", "upgrade/leaf.jsx"]
+    .map(read)
+    .join("\n") +
+  "\n" +
+  app;
 fs.writeFileSync(
   "assets/leaf.js",
   transformSync(code, {

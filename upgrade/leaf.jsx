@@ -139,6 +139,7 @@ function Directory({
               </button>
             </div>
             <h3>{d.name}</h3>
+            {d.currentMenu && <small>{whenChecked(d)}</small>}
             {d.alias && <small>{d.alias}</small>}
             <p>
               {addressLabel(d)}
@@ -167,7 +168,7 @@ function Directory({
         ))}
       </div>
       <p>
-        Florida OMMU directory and archived menus. Distances are approximate,
+        Florida OMMU directory and store menus. Distances are approximate,
         measured in a straight line. Confirm hours with the store.
       </p>
     </section>
@@ -248,28 +249,42 @@ function offersFor(records) {
       stock.get(d.id).push({ ...p, singlePrice: deal.current_price });
     }
   }
-  return offers
-    .flatMap(({ deal, d }) => {
-      const { detail, headline } = deal.offer;
-      const products = (stock.get(d.id) || []).filter((p) =>
-        possibleMatch(detail, p),
-      );
-      return [...headline.matchAll(/(\d+) FOR \$(\d+(?:\.\d+)?)/gi)].map(
-        ([, n, total]) => ({
-          id: deal.id + "-" + n,
-          d,
-          products,
-          n: +n,
-          total: +total,
-          detail,
-          url: deal.source_url,
-        }),
-      );
-    })
-    .sort(
-      (a, b) =>
-        a.d.distance - b.d.distance || b.products.length - a.products.length,
-    );
+  const current = [];
+  for (const d of new Set(
+    records.filter((x) => x.dispensary.currentMenu).map((x) => x.dispensary),
+  )) {
+    const items = stock.get(d.id) || [];
+    for (const offer of d.bundles || [])
+      current.push({
+        ...offer,
+        d,
+        products: items.filter((p) => offer.ids.includes(p.id)),
+      });
+  }
+  return current.concat(
+    offers
+      .flatMap(({ deal, d }) => {
+        const { detail, headline } = deal.offer;
+        const products = (stock.get(d.id) || []).filter((p) =>
+          possibleMatch(detail, p),
+        );
+        return [...headline.matchAll(/(\d+) FOR \$(\d+(?:\.\d+)?)/gi)].map(
+          ([, n, total]) => ({
+            id: deal.id + "-" + n,
+            d,
+            products,
+            n: +n,
+            total: +total,
+            detail,
+            url: deal.source_url,
+          }),
+        );
+      })
+      .sort(
+        (a, b) =>
+          a.d.distance - b.d.distance || b.products.length - a.products.length,
+      ),
+  );
 }
 
 function specs(p) {
@@ -319,8 +334,10 @@ function Picker({ offer, close, save }) {
       <h2>{detail}</h2>
       <small>{d.name}</small>
       <p>
-        Possible matches based on menu descriptions. Confirm eligibility and
-        repeat items with the store.
+        {offer.verified
+          ? "Products tagged by Goldflower for this offer. Confirm repeat items with the store."
+          : "Archived offer · Possible matches only. Confirm eligibility with the store."}
+        {offer.terms && " " + offer.terms}
       </p>
       <input
         type="search"
@@ -334,6 +351,7 @@ function Picker({ offer, close, save }) {
           const count = items.filter((x) => x.id === p.id).length;
           return (
             <div className="leafRow" key={p.id}>
+              <MenuPhoto item={p} />
               <div className="pickInfo">
                 <strong>{p.name}</strong>
                 <div className="pickSpecs">
@@ -377,6 +395,8 @@ function Picker({ offer, close, save }) {
         onClick={() =>
           save({
             storeId: d.id,
+            offerId: offer.verified ? offer.id : null,
+            productIds: items.map((p) => p.id),
             store: d.name,
             detail,
             total,
@@ -417,7 +437,7 @@ function Bundles({ records, radius, onChange, save, loading, storeId }) {
         <input
           type="search"
           aria-label="Search bundles"
-          placeholder="Try 2 for $30, brand or product"
+          placeholder="Search bundles"
           value={query}
           onChange={(e) => search(e.target.value)}
         />
@@ -445,12 +465,29 @@ function Bundles({ records, radius, onChange, save, loading, storeId }) {
       <div className="leafGrid">
         {shown.map((o) => (
           <article key={o.id} className="bundleCard">
+            {o.products.length > 0 && (
+              <div className="bundlePhotos">
+                {o.products
+                  .filter(
+                    (x, i, a) =>
+                      x.image_url &&
+                      a.findIndex((y) => y.image_url === x.image_url) === i,
+                  )
+                  .slice(0, 3)
+                  .map((product) => (
+                    <MenuPhoto item={product} key={product.id} />
+                  ))}
+              </div>
+            )}
             <div className="leafRow">
               <strong>
                 {o.n} for ${o.total}
               </strong>
               <b>${(o.total / o.n).toFixed(2)} each</b>
             </div>
+            <small className={o.verified ? "sourceTag live" : "sourceTag"}>
+              {o.verified ? whenChecked(o.d) : "Archived · Sep 19, 2026"}
+            </small>
             <h3>{o.detail}</h3>
             <p>
               {o.d.name} · {ni(o.d.distance)}
@@ -467,7 +504,7 @@ function Bundles({ records, radius, onChange, save, loading, storeId }) {
           </article>
         ))}
       </div>
-      {picked && (
+      {picked && offers.includes(picked) && (
         <Picker
           offer={picked}
           close={() => pick(null)}
@@ -515,15 +552,25 @@ function makeTrip(origin, stores, records, items, plans) {
       cents: unit === null ? null : unit * item.quantity,
     });
   }
-  plans.forEach((plan, index) =>
+  plans.forEach((plan, index) => {
+    const place = stores.find((d) => d.id === plan.storeId);
+    const fresh = place?.bundles?.find((o) => o.id === plan.offerId);
+    const valid =
+      !plan.offerId ||
+      (fresh &&
+        plan.productIds?.length === fresh.n &&
+        plan.productIds.every((id) => fresh.ids.includes(id)));
+    const amount = valid
+      ? Math.round((fresh?.total ?? plan.total) * 100)
+      : null;
     add(
       stores.find(
         (s) =>
           s.id === plan.storeId || (!plan.storeId && s.name === plan.store),
       ),
-      { plan, index, cents: Math.round(plan.total * 100) },
-    ),
-  );
+      { plan, index, cents: amount },
+    );
+  });
   const stops = [];
   let start = origin;
   while (groups.size) {
@@ -598,6 +645,12 @@ function Trip({
     return (
       <p role="status">Waiting for the menu snapshot to price your cart…</p>
     );
+  if (
+    catalog.feed.pending &&
+    (items.some((i) => i.productId.startsWith("gf-")) ||
+      plans.some((p) => p.offerId))
+  )
+    return <p role="status">Checking cart prices and bundle eligibility…</p>;
   const stores = snapshot.dispensaries;
   const { stops, missing, unknown, cents } = makeTrip(
     origin,
@@ -662,8 +715,9 @@ function Trip({
         </small>
       </div>
       <p>
-        Based on Sep 19, 2026 prices. Confirm stock, bundle eligibility and
-        final prices with each store. Taxes and fees excluded.
+        Goldflower prices refresh on open. Other estimates use Sep 19, 2026
+        prices. Confirm stock, bundle eligibility and final prices with each
+        store. Taxes and fees excluded.
       </p>
       {!!(missing || unknown) && (
         <p role="alert">
@@ -696,7 +750,9 @@ function Trip({
             <h3>{store.name}</h3>
             <strong>{money(cost)}</strong>
           </div>
-          <p>{addressLabel(store)}</p>
+          <p>
+            {addressLabel(store)} · {whenChecked(store)}
+          </p>
           <div className="leafRow">
             <small>
               {ni(mi)} from {index ? "previous stop" : "start"}
@@ -719,7 +775,9 @@ function Trip({
               <div key={"bundle" + line.index} className="tripLine">
                 <div className="leafRow">
                   <b>{line.plan.detail} · Bundle</b>
-                  <strong>{money(line.cents)}</strong>
+                  <strong>
+                    {line.cents === null ? "Recheck offer" : money(line.cents)}
+                  </strong>
                 </div>
                 {Object.entries(
                   line.plan.items.reduce((counts, name) => {

@@ -1,8 +1,26 @@
 # Local Leaf
 
-Explore nearby Florida dispensaries, compare archived prices and build a pickup plan.
-The site is static. The product snapshot dates to **September 19, 2026**. Confirm prices,
-hours, stock and promotion eligibility directly with a store.
+Browse nearby dispensaries, choose bundle products and plan a pickup route.
+The review build uses a warm neutral storefront, olive accents and original
+AI-generated still-life artwork. Individual item images come from the menus.
+
+## Price coverage
+
+On launch, return to the foreground, network reconnect or manual refresh, the
+app checks [Goldflower](https://www.goldflowerfl.com/) menus within the selected
+radius and any Goldflower stores in the cart. It requests public catalog pages
+by store number from Sweed, without account credentials or GPS coordinates.
+The directory maps 17 stores. The app uses the offer IDs on each variant to show
+the store's own selections for fixed-price bundles. Only listed single-item
+prices and explicit bundle totals count toward estimates. Offers that disappear
+or lose selected products require another check. Incomplete requests do not
+produce a fresh price. The browser also requests [FL Cannabis Deals](https://flcannabisdeals.org/todays-florida-dispensary-deals/)
+for statewide flyers. Flyer content is separate from cart prices.
+
+Other menus are **archived as of September 19, 2026**. The private importer is
+not hosted on Pages. Fresh only filters the product and bundle lists. The store
+directory always includes every in-range listing, including stores without menu
+prices. Confirm stock, terms, and prices with each store.
 
 ## What changed
 
@@ -13,12 +31,12 @@ hours, stock and promotion eligibility directly with a store.
   street search, including both Goldflower and Gold Flower.
 - The directory draws on the [Florida OMMU list](https://knowthefactsmmj.com/mmtc/#search),
   [Goldflower](https://www.goldflowerfl.com/), other store locators, and the archived
-  export. It includes 17 Goldflower locations with external menus. There are 13
+  export. It includes 17 Goldflower locations with a connected menu provider. There are 13
   additional locations from the export labeled archived. Coordinates are approximate.
   Geocoding and address matches can be wrong, especially for renamed or relocated
   stores. The Port St. Lucie RISE pin uses the adjacent building on Courtyard Circle.
   No current statewide completeness or open status is implied.
-- Bundle deals parses fixed-price multi-buy tiers. The export has offer terms
+- Archived bundle deals use fixed-price multi-buy tiers. The export has offer terms
   but no qualifying SKU list. The picker suggests same-store products by the
   stated brand, form and weight. It shows available package, strain, potency and
   single-item price data. Confirm selections and repeat items with the store.
@@ -32,14 +50,14 @@ hours, stock and promotion eligibility directly with a store.
 - A small standalone directory can load before the menus. Modern browsers
   read the 4.32 MB gzip copy of the 49.79 MB JSON, with a JSON fallback.
   These are file sizes before server transfer encoding. Changing the radius
-  or origin reuses the catalog. Explicit refresh reloads it.
+  or origin reuses the catalog. Explicit refresh checks connected feeds.
 
 ## Build and test
 
 This GitHub Pages repository contains the published build. The importer and the
 original matching React source are absent. The integration in **upgrade/build.mjs**
 uses the pinned export as its base and checks the integration points at build
-time. The new UI source is in **upgrade/leaf.jsx** and **assets/leaf.css**.
+time. The new UI source is in **upgrade/leaf.jsx**, **upgrade/shop.jsx**, **upgrade/menus.jsx** and **assets/leaf.css**.
 Review the integration and refresh **data/locations.json** before replacing
 the original export. Regenerate the compressed copy whenever menu data changes.
 
