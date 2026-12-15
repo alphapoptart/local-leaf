@@ -133,6 +133,16 @@ async function check(provider) {
     const saved = response,
       original = response.list[0];
     response = { ...saved, total: 2, list: [original, original] };
+    assert.equal((await readMenu()).products.length, 1);
+    response.list[1] = {
+      ...original,
+      variants: [{ ...original.variants[0], id: 55 }],
+    };
+    assert.equal((await readMenu()).products.length, 2);
+    response.list[1] = {
+      ...original,
+      variants: [{ ...original.variants[0], price: 99 }],
+    };
     await assert.rejects(readMenu, /duplicate product/);
     response = {
       ...saved,

@@ -415,9 +415,20 @@ async function sweedMenu(store, signal, provider, code) {
         )
           promos.set(promo.id, promo);
       for (const item of data.list) {
-        if (item.id == null || products.has(item.id))
+        // Sweed can publish separate package rows under one product ID.
+        const packageKey = JSON.stringify([
+          item.id,
+          (item.variants || []).map((v) => v.id),
+        ]);
+        const prior = products.get(packageKey);
+        if (
+          item.id == null ||
+          (prior &&
+            (prior.name !== item.name ||
+              JSON.stringify(prior.variants) !== JSON.stringify(item.variants)))
+        )
           throw Error("Incomplete menu: duplicate product");
-        products.set(item.id, item);
+        products.set(packageKey, item);
       }
     } finally {
       clearTimeout(timer);
